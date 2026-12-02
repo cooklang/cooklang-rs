@@ -14,7 +14,7 @@ anyhow = "1.0"
 cooklang = { path = "..", default-features = false, features = ["aisle", "shopping_list"] }
 cooklang-ingredient-parser = { version = "0.23.0", path = "../ingredient-parser" }
 thiserror = "2"
-uniffi = "0.32.2"
+uniffi = "0.33.0"
 
 [lib]
 crate-type = ["cdylib", "staticlib"]
