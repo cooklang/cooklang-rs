@@ -79,7 +79,7 @@ This library exports methods:
 
 ```rust
     // full parsing, returns full recipe object with meta
-    parse_recipe(input: String, scaling_factor: f64) -> CooklangRecipe;
+    parse_recipe(input: String, scaling_factor: f64) -> Result<CooklangRecipe, CooklangError>;
     // fast metadata parsing, recipe text is not parsed
     parse_metadata(input: String, scaling_factor: f64) -> CooklangMetadata;
     // parse aisle config to use in shopping list
@@ -379,7 +379,7 @@ This library exports methods:
 The metadata helper functions provide convenient access to common recipe metadata fields:
 
 ```rust
-let recipe = parse_recipe(recipe_text, 1.0);
+let recipe = parse_recipe(recipe_text, 1.0)?;
 
 // Access common metadata fields
 if let Some(title) = metadata_title(&recipe) {
@@ -463,7 +463,7 @@ Not all categories from AisleConfig are referenced in a shopping list. There cou
 
 ```rust
     // parse
-    let recipe = parse_recipe(text, 1.0);
+    let recipe = parse_recipe(text, 1.0)?;
     let config = parse_aisle_config(text);
     // object which we'll use for rendering
     let mut result = HashMap<String, HashMap<String,GroupedQuantity>>::New();
