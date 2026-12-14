@@ -11,6 +11,13 @@ pub mod shopping_list;
 use aisle::*;
 use model::*;
 
+/// Errors returned by recipe binding functions.
+#[derive(Debug, thiserror::Error, uniffi::Error)]
+pub enum CooklangError {
+    #[error("failed to parse recipe: {reason}")]
+    Parse { reason: String },
+}
+
 /// Parses a Cooklang recipe from text and applies a scaling factor
 ///
 /// # Arguments
@@ -18,16 +25,28 @@ use model::*;
 /// * `scaling_factor` - Factor to scale ingredient quantities (1.0 for no scaling)
 ///
 /// # Returns
-/// A parsed recipe object with metadata, sections, ingredients, cookware and timers
+/// A parsed recipe object with metadata, sections, ingredients, cookware and timers,
+/// or a parse error with the rendered diagnostics if the recipe has errors
 #[uniffi::export]
-pub fn parse_recipe(input: String, scaling_factor: f64) -> Arc<CooklangRecipe> {
+pub fn parse_recipe(
+    input: String,
+    scaling_factor: f64,
+) -> Result<Arc<CooklangRecipe>, CooklangError> {
     let parser = cooklang::CooklangParser::canonical();
 
-    let (mut parsed, _warnings) = parser.parse(&input).into_result().unwrap();
+    let (mut parsed, _warnings) = parser.parse(&input).into_result().map_err(|report| {
+        let mut reason = Vec::new();
+        report
+            .write("recipe", &input, false, &mut reason)
+            .expect("writing to a Vec does not fail");
+        CooklangError::Parse {
+            reason: String::from_utf8_lossy(&reason).into_owned(),
+        }
+    })?;
 
     parsed.scale(scaling_factor, parser.converter());
 
-    Arc::new(into_simple_recipe(&parsed))
+    Ok(Arc::new(into_simple_recipe(&parsed)))
 }
 
 /// Dereferences a component reference to get the actual component
@@ -707,7 +726,8 @@ a test @step @salt{1%mg} more text
 "#
             .to_string(),
             1.0,
-        );
+        )
+        .unwrap();
 
         assert_eq!(
             deref_component(&recipe, Item::IngredientRef { index: 1 }),
@@ -776,6 +796,25 @@ a test @step @salt{1%mg} more text
     }
 
     #[test]
+    fn test_parse_recipe_returns_parse_errors() {
+        use crate::{parse_recipe, CooklangError};
+
+        for (input, message) in [
+            ("Add @{} to the pan.", "Invalid ingredient name: is empty"),
+            ("@x{=}", "Empty quantity value"),
+            ("@x{1/0}", "Division by zero"),
+            ("@x{4294967296/2}", "Error parsing integer number"),
+        ] {
+            match parse_recipe(input.to_string(), 1.0) {
+                Err(CooklangError::Parse { reason }) => {
+                    assert!(reason.contains(message), "{input}: {reason}")
+                }
+                Ok(_) => panic!("Expected a parse error for {input}"),
+            }
+        }
+    }
+
+    #[test]
     fn test_metadata_helpers() {
         use crate::{
             metadata_servings, metadata_source, metadata_tags, metadata_title, parse_recipe,
@@ -793,7 +832,8 @@ a test @step @salt{1%mg} more text
 "#
             .to_string(),
             1.0,
-        );
+        )
+        .unwrap();
 
         // Test title
         assert_eq!(metadata_title(&recipe), Some("Test Recipe".to_string()));
@@ -836,7 +876,8 @@ Cook something delicious
 "#
             .to_string(),
             1.0,
-        );
+        )
+        .unwrap();
 
         // Test author with URL
         let author = metadata_author(&recipe);
@@ -875,7 +916,8 @@ Test recipe content
 "#
             .to_string(),
             1.0,
-        );
+        )
+        .unwrap();
 
         let custom_keys = metadata_custom_keys(&recipe);
 
@@ -1107,7 +1149,8 @@ egg | eggs
         let recipe = parse_recipe(
             "> **Make ahead:** keeps *3 days*, see [shaping](<./Basic dough.cook>).\n".to_string(),
             1.0,
-        );
+        )
+        .unwrap();
         let Block::NoteBlock(note) = &recipe.sections[0].blocks[0] else {
             panic!("Expected a note");
         };
@@ -1143,7 +1186,8 @@ Cook @onions{3%large} until brown
 "#
             .to_string(),
             1.0,
-        );
+        )
+        .unwrap();
 
         let first_section = recipe.sections.get(0).expect("No sections found");
 
@@ -1197,7 +1241,8 @@ simmer for 10 minutes
 "#
             .to_string(),
             1.0,
-        );
+        )
+        .unwrap();
         let first_section = recipe.sections.get(0).expect("No sections found");
         assert_eq!(first_section.blocks.len(), 2);
 
@@ -1257,7 +1302,8 @@ Combine @cheese{100%g} and @spinach{50%g}, then season to taste.
 "#
             .to_string(),
             1.0,
-        );
+        )
+        .unwrap();
 
         let sections = &recipe.sections;
 
@@ -1472,7 +1518,8 @@ Combine @cheese{100%g} and @spinach{50%g}, then season to taste.
         let recipe = parse_recipe(
             "Fry @garlic{2-3%cloves} for ~{25–30%minutes}.".to_string(),
             2.0,
-        );
+        )
+        .unwrap();
         assert_eq!(
             recipe.ingredients[0].amount,
             Some(Amount {
@@ -1505,7 +1552,8 @@ Combine @cheese{100%g} and @spinach{50%g}, then season to taste.
              @water{100-150%ml} @water{50-100%ml} @flour{100%g} @flour{1-2%tbsp}"
                 .to_string(),
             1.0,
-        );
+        )
+        .unwrap();
         let combined = combine_ingredients(&recipe.ingredients);
         let key = |name: &str, unit_type| GroupedQuantityKey {
             name: name.to_string(),
@@ -1550,7 +1598,8 @@ Serve the @./pasta/spaghetti{1%portion} with sauce
 "#
             .to_string(),
             1.0,
-        );
+        )
+        .unwrap();
 
         let ingredient = recipe.ingredients.get(0).expect("No ingredients found");
 
@@ -1789,7 +1838,8 @@ Serve the @./pasta/spaghetti{1%portion} with sauce
         let recipe = parse_recipe(
             "Top with @?chives and @salt, use a #?splatter guard{}.".to_string(),
             1.0,
-        );
+        )
+        .unwrap();
         let optional: Vec<_> = recipe
             .ingredients
             .iter()
