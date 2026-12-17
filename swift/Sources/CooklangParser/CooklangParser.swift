@@ -46,6 +46,13 @@ fileprivate extension ForeignBytes {
             data: rawBufferPointer.baseAddress?.assumingMemoryBound(to: UInt8.self)
         )
     }
+
+    init(mutableRawBufferPointer: UnsafeMutableRawBufferPointer) {
+        self.init(
+            len: Int32(mutableRawBufferPointer.count),
+            data: mutableRawBufferPointer.baseAddress?.assumingMemoryBound(to: UInt8.self)
+        )
+    }
 }
 
 // Converter for `&[u8]` / `[ByRef] bytes` arguments.
@@ -84,6 +91,21 @@ fileprivate enum FfiConverterByRefBytes: FfiConverter {
 
     static func write(_ value: Data, into buf: inout [UInt8]) {
         fatalError("ByRef bytes cannot be written to a buffer: zero-copy &[u8] is only supported in argument position, not nested in records/options/etc.")
+    }
+}
+
+// Converter for `&mut [u8]` / `[ByMutRef] bytes` arguments.
+//
+// Zero-copy and foreign -> Rust only, like `FfiConverterByRefBytes`, but the
+// buffer is writable: Rust's writes through the pointer land directly in the
+// caller's `Data`. The scope-bound `lower(_:_body:)` takes the `Data` `inout`
+// and runs the full FFI call inside `withUnsafeMutableBytes`, whose pointer is
+// only valid for the closure's duration.
+fileprivate enum FfiConverterByMutRefBytes {
+    static func lower<R>(_ value: inout Data, _ body: (ForeignBytes) throws -> R) rethrows -> R {
+        return try value.withUnsafeMutableBytes { rawBuf in
+            try body(ForeignBytes(mutableRawBufferPointer: rawBuf))
+        }
     }
 }
 
@@ -757,7 +779,7 @@ public func FfiConverterTypeAisleConf_lift(_ handle: UInt64) throws -> AisleConf
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeAisleConf_lower(_ value: AisleConf) -> UInt64 {
+@Sendable public func FfiConverterTypeAisleConf_lower(_ value: AisleConf) -> UInt64 {
     return FfiConverterTypeAisleConf.lower(value)
 }
 
@@ -937,7 +959,7 @@ public func FfiConverterTypeCooklangRecipe_lift(_ handle: UInt64) throws -> Cook
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeCooklangRecipe_lower(_ value: CooklangRecipe) -> UInt64 {
+@Sendable public func FfiConverterTypeCooklangRecipe_lower(_ value: CooklangRecipe) -> UInt64 {
     return FfiConverterTypeCooklangRecipe.lower(value)
 }
 
@@ -996,7 +1018,7 @@ public func FfiConverterTypeAisleCategory_lift(_ buf: RustBuffer) throws -> Aisl
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeAisleCategory_lower(_ value: AisleCategory) -> RustBuffer {
+@Sendable public func FfiConverterTypeAisleCategory_lower(_ value: AisleCategory) -> RustBuffer {
     return FfiConverterTypeAisleCategory.lower(value)
 }
 
@@ -1053,7 +1075,7 @@ public func FfiConverterTypeAisleIngredient_lift(_ buf: RustBuffer) throws -> Ai
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeAisleIngredient_lower(_ value: AisleIngredient) -> RustBuffer {
+@Sendable public func FfiConverterTypeAisleIngredient_lower(_ value: AisleIngredient) -> RustBuffer {
     return FfiConverterTypeAisleIngredient.lower(value)
 }
 
@@ -1110,7 +1132,7 @@ public func FfiConverterTypeAmount_lift(_ buf: RustBuffer) throws -> Amount {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeAmount_lower(_ value: Amount) -> RustBuffer {
+@Sendable public func FfiConverterTypeAmount_lower(_ value: Amount) -> RustBuffer {
     return FfiConverterTypeAmount.lower(value)
 }
 
@@ -1119,12 +1141,32 @@ public func FfiConverterTypeAmount_lower(_ value: Amount) -> RustBuffer {
  * A text note within the recipe
  */
 public struct BlockNote: Equatable, Hashable {
+    /**
+     * The plain text of the note, without formatting
+     */
     public let text: String
+    /**
+     * The note as runs of formatted text (spec proposal 0022)
+     *
+     * Joining the `value` of every run gives `text`. A note without
+     * formatting has a single run.
+     */
+    public let items: [TextRun]
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(text: String) {
+    public init(
+        /**
+         * The plain text of the note, without formatting
+         */text: String, 
+        /**
+         * The note as runs of formatted text (spec proposal 0022)
+         *
+         * Joining the `value` of every run gives `text`. A note without
+         * formatting has a single run.
+         */items: [TextRun]) {
         self.text = text
+        self.items = items
     }
 
     
@@ -1143,12 +1185,14 @@ public struct FfiConverterTypeBlockNote: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> BlockNote {
         return
             try BlockNote(
-                text: FfiConverterString.read(from: &buf)
+                text: FfiConverterString.read(from: &buf), 
+                items: FfiConverterSequenceTypeTextRun.read(from: &buf)
         )
     }
 
     public static func write(_ value: BlockNote, into buf: inout [UInt8]) {
         FfiConverterString.write(value.text, into: &buf)
+        FfiConverterSequenceTypeTextRun.write(value.items, into: &buf)
     }
 }
 
@@ -1163,7 +1207,7 @@ public func FfiConverterTypeBlockNote_lift(_ buf: RustBuffer) throws -> BlockNot
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeBlockNote_lower(_ value: BlockNote) -> RustBuffer {
+@Sendable public func FfiConverterTypeBlockNote_lower(_ value: BlockNote) -> RustBuffer {
     return FfiConverterTypeBlockNote.lower(value)
 }
 
@@ -1230,7 +1274,7 @@ public func FfiConverterTypeCookware_lift(_ buf: RustBuffer) throws -> Cookware 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeCookware_lower(_ value: Cookware) -> RustBuffer {
+@Sendable public func FfiConverterTypeCookware_lower(_ value: Cookware) -> RustBuffer {
     return FfiConverterTypeCookware.lower(value)
 }
 
@@ -1287,7 +1331,7 @@ public func FfiConverterTypeGroupedQuantityKey_lift(_ buf: RustBuffer) throws ->
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeGroupedQuantityKey_lower(_ value: GroupedQuantityKey) -> RustBuffer {
+@Sendable public func FfiConverterTypeGroupedQuantityKey_lower(_ value: GroupedQuantityKey) -> RustBuffer {
     return FfiConverterTypeGroupedQuantityKey.lower(value)
 }
 
@@ -1368,7 +1412,7 @@ public func FfiConverterTypeIngredient_lift(_ buf: RustBuffer) throws -> Ingredi
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeIngredient_lower(_ value: Ingredient) -> RustBuffer {
+@Sendable public func FfiConverterTypeIngredient_lower(_ value: Ingredient) -> RustBuffer {
     return FfiConverterTypeIngredient.lower(value)
 }
 
@@ -1426,7 +1470,7 @@ public func FfiConverterTypeIngredientAisleMatch_lift(_ buf: RustBuffer) throws 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeIngredientAisleMatch_lower(_ value: IngredientAisleMatch) -> RustBuffer {
+@Sendable public func FfiConverterTypeIngredientAisleMatch_lower(_ value: IngredientAisleMatch) -> RustBuffer {
     return FfiConverterTypeIngredientAisleMatch.lower(value)
 }
 
@@ -1502,7 +1546,7 @@ public func FfiConverterTypeIngredientAmount_lift(_ buf: RustBuffer) throws -> I
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeIngredientAmount_lower(_ value: IngredientAmount) -> RustBuffer {
+@Sendable public func FfiConverterTypeIngredientAmount_lower(_ value: IngredientAmount) -> RustBuffer {
     return FfiConverterTypeIngredientAmount.lower(value)
 }
 
@@ -1559,7 +1603,7 @@ public func FfiConverterTypeNameAndUrl_lift(_ buf: RustBuffer) throws -> NameAnd
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeNameAndUrl_lower(_ value: NameAndUrl) -> RustBuffer {
+@Sendable public func FfiConverterTypeNameAndUrl_lower(_ value: NameAndUrl) -> RustBuffer {
     return FfiConverterTypeNameAndUrl.lower(value)
 }
 
@@ -1637,7 +1681,7 @@ public func FfiConverterTypeParsedIngredient_lift(_ buf: RustBuffer) throws -> P
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeParsedIngredient_lower(_ value: ParsedIngredient) -> RustBuffer {
+@Sendable public func FfiConverterTypeParsedIngredient_lower(_ value: ParsedIngredient) -> RustBuffer {
     return FfiConverterTypeParsedIngredient.lower(value)
 }
 
@@ -1706,7 +1750,7 @@ public func FfiConverterTypeRecipeReference_lift(_ buf: RustBuffer) throws -> Re
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeRecipeReference_lower(_ value: RecipeReference) -> RustBuffer {
+@Sendable public func FfiConverterTypeRecipeReference_lower(_ value: RecipeReference) -> RustBuffer {
     return FfiConverterTypeRecipeReference.lower(value)
 }
 
@@ -1775,7 +1819,7 @@ public func FfiConverterTypeSection_lift(_ buf: RustBuffer) throws -> Section {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeSection_lower(_ value: Section) -> RustBuffer {
+@Sendable public func FfiConverterTypeSection_lower(_ value: Section) -> RustBuffer {
     return FfiConverterTypeSection.lower(value)
 }
 
@@ -1828,7 +1872,7 @@ public func FfiConverterTypeShoppingList_lift(_ buf: RustBuffer) throws -> Shopp
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeShoppingList_lower(_ value: ShoppingList) -> RustBuffer {
+@Sendable public func FfiConverterTypeShoppingList_lower(_ value: ShoppingList) -> RustBuffer {
     return FfiConverterTypeShoppingList.lower(value)
 }
 
@@ -1893,8 +1937,108 @@ public func FfiConverterTypeStep_lift(_ buf: RustBuffer) throws -> Step {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeStep_lower(_ value: Step) -> RustBuffer {
+@Sendable public func FfiConverterTypeStep_lower(_ value: Step) -> RustBuffer {
     return FfiConverterTypeStep.lower(value)
+}
+
+
+/**
+ * A stretch of text in a note with the same formatting
+ *
+ * Nested formatting is flattened, so a run can be both `strong` and
+ * `emphasis`, and the consecutive runs of a link share its `link`.
+ */
+public struct TextRun: Equatable, Hashable {
+    /**
+     * The text, with delimiters and escapes removed
+     */
+    public let value: String
+    /**
+     * Strong emphasis (`**text**`), usually shown in bold
+     */
+    public let strong: Bool
+    /**
+     * Emphasis (`*text*`), usually shown in italics
+     */
+    public let emphasis: Bool
+    /**
+     * Destination of the link the run is in, as written
+     *
+     * Untrusted: open only `http:`, `https:` and `mailto:` destinations,
+     * and scheme-less paths that resolve inside the recipe collection.
+     * Show the text of anything else as plain text.
+     */
+    public let link: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The text, with delimiters and escapes removed
+         */value: String, 
+        /**
+         * Strong emphasis (`**text**`), usually shown in bold
+         */strong: Bool, 
+        /**
+         * Emphasis (`*text*`), usually shown in italics
+         */emphasis: Bool, 
+        /**
+         * Destination of the link the run is in, as written
+         *
+         * Untrusted: open only `http:`, `https:` and `mailto:` destinations,
+         * and scheme-less paths that resolve inside the recipe collection.
+         * Show the text of anything else as plain text.
+         */link: String?) {
+        self.value = value
+        self.strong = strong
+        self.emphasis = emphasis
+        self.link = link
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension TextRun: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTextRun: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TextRun {
+        return
+            try TextRun(
+                value: FfiConverterString.read(from: &buf), 
+                strong: FfiConverterBool.read(from: &buf), 
+                emphasis: FfiConverterBool.read(from: &buf), 
+                link: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TextRun, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.value, into: &buf)
+        FfiConverterBool.write(value.strong, into: &buf)
+        FfiConverterBool.write(value.emphasis, into: &buf)
+        FfiConverterOptionString.write(value.link, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTextRun_lift(_ buf: RustBuffer) throws -> TextRun {
+    return try FfiConverterTypeTextRun.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeTextRun_lower(_ value: TextRun) -> RustBuffer {
+    return FfiConverterTypeTextRun.lower(value)
 }
 
 
@@ -1950,7 +2094,7 @@ public func FfiConverterTypeTimer_lift(_ buf: RustBuffer) throws -> Timer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeTimer_lower(_ value: Timer) -> RustBuffer {
+@Sendable public func FfiConverterTypeTimer_lower(_ value: Timer) -> RustBuffer {
     return FfiConverterTypeTimer.lower(value)
 }
 
@@ -2024,7 +2168,7 @@ public func FfiConverterTypeBlock_lift(_ buf: RustBuffer) throws -> Block {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeBlock_lower(_ value: Block) -> RustBuffer {
+@Sendable public func FfiConverterTypeBlock_lower(_ value: Block) -> RustBuffer {
     return FfiConverterTypeBlock.lower(value)
 }
 
@@ -2105,7 +2249,7 @@ public func FfiConverterTypeCheckEntry_lift(_ buf: RustBuffer) throws -> CheckEn
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeCheckEntry_lower(_ value: CheckEntry) -> RustBuffer {
+@Sendable public func FfiConverterTypeCheckEntry_lower(_ value: CheckEntry) -> RustBuffer {
     return FfiConverterTypeCheckEntry.lower(value)
 }
 
@@ -2200,10 +2344,88 @@ public func FfiConverterTypeComponent_lift(_ buf: RustBuffer) throws -> Componen
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeComponent_lower(_ value: Component) -> RustBuffer {
+@Sendable public func FfiConverterTypeComponent_lower(_ value: Component) -> RustBuffer {
     return FfiConverterTypeComponent.lower(value)
 }
 
+
+
+/**
+ * Errors returned by recipe binding functions.
+ */
+public 
+enum CooklangError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+    
+    
+    case Parse(reason: String
+    )
+
+    
+
+    
+
+    
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+    
+}
+
+#if compiler(>=6)
+extension CooklangError: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCooklangError: FfiConverterRustBuffer {
+    typealias SwiftType = CooklangError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CooklangError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .Parse(
+            reason: try FfiConverterString.read(from: &buf)
+            )
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: CooklangError, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case let .Parse(reason):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(reason, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCooklangError_lift(_ buf: RustBuffer) throws -> CooklangError {
+    return try FfiConverterTypeCooklangError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeCooklangError_lower(_ value: CooklangError) -> RustBuffer {
+    return FfiConverterTypeCooklangError.lower(value)
+}
 
 
 
@@ -2266,7 +2488,7 @@ public func FfiConverterTypeIngredientParseSource_lift(_ buf: RustBuffer) throws
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeIngredientParseSource_lower(_ value: IngredientParseSource) -> RustBuffer {
+@Sendable public func FfiConverterTypeIngredientParseSource_lower(_ value: IngredientParseSource) -> RustBuffer {
     return FfiConverterTypeIngredientParseSource.lower(value)
 }
 
@@ -2341,7 +2563,7 @@ public func FfiConverterTypeIngredientQuantityError_lift(_ buf: RustBuffer) thro
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeIngredientQuantityError_lower(_ value: IngredientQuantityError) -> RustBuffer {
+@Sendable public func FfiConverterTypeIngredientQuantityError_lower(_ value: IngredientQuantityError) -> RustBuffer {
     return FfiConverterTypeIngredientQuantityError.lower(value)
 }
 
@@ -2435,7 +2657,7 @@ public func FfiConverterTypeItem_lift(_ buf: RustBuffer) throws -> Item {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeItem_lower(_ value: Item) -> RustBuffer {
+@Sendable public func FfiConverterTypeItem_lower(_ value: Item) -> RustBuffer {
     return FfiConverterTypeItem.lower(value)
 }
 
@@ -2521,7 +2743,7 @@ public func FfiConverterTypeQuantityType_lift(_ buf: RustBuffer) throws -> Quant
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeQuantityType_lower(_ value: QuantityType) -> RustBuffer {
+@Sendable public func FfiConverterTypeQuantityType_lower(_ value: QuantityType) -> RustBuffer {
     return FfiConverterTypeQuantityType.lower(value)
 }
 
@@ -2597,7 +2819,7 @@ public func FfiConverterTypeRecipeTime_lift(_ buf: RustBuffer) throws -> RecipeT
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeRecipeTime_lower(_ value: RecipeTime) -> RustBuffer {
+@Sendable public func FfiConverterTypeRecipeTime_lower(_ value: RecipeTime) -> RustBuffer {
     return FfiConverterTypeRecipeTime.lower(value)
 }
 
@@ -2672,7 +2894,7 @@ public func FfiConverterTypeServings_lift(_ buf: RustBuffer) throws -> Servings 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeServings_lower(_ value: Servings) -> RustBuffer {
+@Sendable public func FfiConverterTypeServings_lower(_ value: Servings) -> RustBuffer {
     return FfiConverterTypeServings.lower(value)
 }
 
@@ -2764,7 +2986,7 @@ public func FfiConverterTypeShoppingListError_lift(_ buf: RustBuffer) throws -> 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeShoppingListError_lower(_ value: ShoppingListError) -> RustBuffer {
+@Sendable public func FfiConverterTypeShoppingListError_lower(_ value: ShoppingListError) -> RustBuffer {
     return FfiConverterTypeShoppingListError.lower(value)
 }
 
@@ -2857,7 +3079,7 @@ public func FfiConverterTypeShoppingListItem_lift(_ buf: RustBuffer) throws -> S
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeShoppingListItem_lower(_ value: ShoppingListItem) -> RustBuffer {
+@Sendable public func FfiConverterTypeShoppingListItem_lower(_ value: ShoppingListItem) -> RustBuffer {
     return FfiConverterTypeShoppingListItem.lower(value)
 }
 
@@ -3017,7 +3239,7 @@ public func FfiConverterTypeStdKey_lift(_ buf: RustBuffer) throws -> StdKey {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeStdKey_lower(_ value: StdKey) -> RustBuffer {
+@Sendable public func FfiConverterTypeStdKey_lower(_ value: StdKey) -> RustBuffer {
     return FfiConverterTypeStdKey.lower(value)
 }
 
@@ -3110,7 +3332,7 @@ public func FfiConverterTypeValue_lift(_ buf: RustBuffer) throws -> Value {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeValue_lower(_ value: Value) -> RustBuffer {
+@Sendable public func FfiConverterTypeValue_lower(_ value: Value) -> RustBuffer {
     return FfiConverterTypeValue.lower(value)
 }
 
@@ -3574,6 +3796,31 @@ fileprivate struct FfiConverterSequenceTypeSection: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeSection.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeTextRun: FfiConverterRustBuffer {
+    typealias SwiftType = [TextRun]
+
+    public static func write(_ value: [TextRun], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeTextRun.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [TextRun] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [TextRun]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeTextRun.read(from: &buf))
         }
         return seq
     }
@@ -4131,10 +4378,11 @@ public func parseAisleConfig(input: String) -> AisleConf  {
  * * `scaling_factor` - Factor to scale ingredient quantities (1.0 for no scaling)
  *
  * # Returns
- * A parsed recipe object with metadata, sections, ingredients, cookware and timers
+ * A parsed recipe object with metadata, sections, ingredients, cookware and timers,
+ * or a parse error with the rendered diagnostics if the recipe has errors
  */
-public func parseRecipe(input: String, scalingFactor: Double) -> CooklangRecipe  {
-    return try!  FfiConverterTypeCooklangRecipe_lift(try! rustCall() {
+public func parseRecipe(input: String, scalingFactor: Double)throws  -> CooklangRecipe  {
+    return try  FfiConverterTypeCooklangRecipe_lift(try rustCallWithError(FfiConverterTypeCooklangError_lift) {
         uniffiCallStatus in
     uniffi_cooklang_bindings_fn_func_parse_recipe(
         FfiConverterString.lower(input),
@@ -4358,133 +4606,133 @@ private enum InitializationResult {
 // the code inside is only computed once.
 private let initializationResult: InitializationResult = {
     // Get the bindings contract version from our ComponentInterface
-    let bindings_contract_version = 30
+    let bindings_contract_version = 33
     // Get the scaffolding contract version by calling the into the dylib
     let scaffolding_contract_version = ffi_cooklang_bindings_uniffi_contract_version()
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_func_combine_ingredients() != 18146) {
+    if (uniffi_cooklang_bindings_checksum_func_combine_ingredients() != 14292) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_func_combine_ingredients_selected() != 48324) {
+    if (uniffi_cooklang_bindings_checksum_func_combine_ingredients_selected() != 35403) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_func_compact_shopping_checked() != 33466) {
+    if (uniffi_cooklang_bindings_checksum_func_compact_shopping_checked() != 59264) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_func_deref_component() != 61407) {
+    if (uniffi_cooklang_bindings_checksum_func_deref_component() != 18645) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_func_deref_cookware() != 60860) {
+    if (uniffi_cooklang_bindings_checksum_func_deref_cookware() != 49212) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_func_deref_ingredient() != 48226) {
+    if (uniffi_cooklang_bindings_checksum_func_deref_ingredient() != 16801) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_func_deref_timer() != 36461) {
+    if (uniffi_cooklang_bindings_checksum_func_deref_timer() != 46168) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_func_format_amount() != 33925) {
+    if (uniffi_cooklang_bindings_checksum_func_format_amount() != 29904) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_func_format_value() != 7959) {
+    if (uniffi_cooklang_bindings_checksum_func_format_value() != 5334) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_func_metadata_author() != 29951) {
+    if (uniffi_cooklang_bindings_checksum_func_metadata_author() != 12386) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_func_metadata_custom_keys() != 30569) {
+    if (uniffi_cooklang_bindings_checksum_func_metadata_custom_keys() != 58145) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_func_metadata_description() != 45364) {
+    if (uniffi_cooklang_bindings_checksum_func_metadata_description() != 18700) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_func_metadata_get() != 23295) {
+    if (uniffi_cooklang_bindings_checksum_func_metadata_get() != 20835) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_func_metadata_get_std() != 27754) {
+    if (uniffi_cooklang_bindings_checksum_func_metadata_get_std() != 12271) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_func_metadata_servings() != 35748) {
+    if (uniffi_cooklang_bindings_checksum_func_metadata_servings() != 52071) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_func_metadata_source() != 61610) {
+    if (uniffi_cooklang_bindings_checksum_func_metadata_source() != 8592) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_func_metadata_tags() != 52060) {
+    if (uniffi_cooklang_bindings_checksum_func_metadata_tags() != 15740) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_func_metadata_time() != 52560) {
+    if (uniffi_cooklang_bindings_checksum_func_metadata_time() != 40320) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_func_metadata_title() != 26737) {
+    if (uniffi_cooklang_bindings_checksum_func_metadata_title() != 51476) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_func_parse_aisle_config() != 53168) {
+    if (uniffi_cooklang_bindings_checksum_func_parse_aisle_config() != 19278) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_func_parse_recipe() != 44524) {
+    if (uniffi_cooklang_bindings_checksum_func_parse_recipe() != 42792) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_func_parse_shopping_checked() != 4578) {
+    if (uniffi_cooklang_bindings_checksum_func_parse_shopping_checked() != 8505) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_func_parse_shopping_list() != 62928) {
+    if (uniffi_cooklang_bindings_checksum_func_parse_shopping_list() != 15421) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_func_parse_value() != 11422) {
+    if (uniffi_cooklang_bindings_checksum_func_parse_value() != 18041) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_func_shopping_checked_set() != 39494) {
+    if (uniffi_cooklang_bindings_checksum_func_shopping_checked_set() != 48251) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_func_use_common_names() != 13298) {
+    if (uniffi_cooklang_bindings_checksum_func_use_common_names() != 17831) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_func_write_shopping_check_entry() != 49258) {
+    if (uniffi_cooklang_bindings_checksum_func_write_shopping_check_entry() != 28966) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_func_write_shopping_list() != 59115) {
+    if (uniffi_cooklang_bindings_checksum_func_write_shopping_list() != 54181) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_func_add_ingredient_quantities() != 37902) {
+    if (uniffi_cooklang_bindings_checksum_func_add_ingredient_quantities() != 31663) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_func_amount_to_cooklang() != 35862) {
+    if (uniffi_cooklang_bindings_checksum_func_amount_to_cooklang() != 55468) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_func_cleaned_ingredient_name() != 25754) {
+    if (uniffi_cooklang_bindings_checksum_func_cleaned_ingredient_name() != 40100) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_func_ingredient_edit_text() != 6398) {
+    if (uniffi_cooklang_bindings_checksum_func_ingredient_edit_text() != 47982) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_func_parse_ingredient() != 7308) {
+    if (uniffi_cooklang_bindings_checksum_func_parse_ingredient() != 37662) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_func_parse_ingredient_list() != 42686) {
+    if (uniffi_cooklang_bindings_checksum_func_parse_ingredient_list() != 58982) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_method_aisleconf_categories() != 25004) {
+    if (uniffi_cooklang_bindings_checksum_method_aisleconf_categories() != 34232) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_method_aisleconf_category_for() != 13331) {
+    if (uniffi_cooklang_bindings_checksum_method_aisleconf_category_for() != 30531) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_method_aisleconf_common_name_for() != 31657) {
+    if (uniffi_cooklang_bindings_checksum_method_aisleconf_common_name_for() != 60498) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_method_cooklangrecipe_cookware() != 46177) {
+    if (uniffi_cooklang_bindings_checksum_method_cooklangrecipe_cookware() != 31219) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_method_cooklangrecipe_ingredients() != 18468) {
+    if (uniffi_cooklang_bindings_checksum_method_cooklangrecipe_ingredients() != 55307) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_method_cooklangrecipe_sections() != 61998) {
+    if (uniffi_cooklang_bindings_checksum_method_cooklangrecipe_sections() != 40582) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_cooklang_bindings_checksum_method_cooklangrecipe_timers() != 53724) {
+    if (uniffi_cooklang_bindings_checksum_method_cooklangrecipe_timers() != 57105) {
         return InitializationResult.apiChecksumMismatch
     }
 
