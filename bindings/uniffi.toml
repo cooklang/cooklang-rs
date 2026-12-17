@@ -2,6 +2,9 @@
 package_name = "org.cooklang.parser"
 generate_immutable_records = true
 android = true
+# The Android package supports API 26; without this the bindings call
+# `Reference.reachabilityFence`, which needs API 28.
+java_8_compatible = true
 
 [bindings.swift]
 ffi_module_name = "CooklangParserFFI"

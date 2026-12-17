@@ -8,6 +8,8 @@
 - (breaking) bindings: `BlockNote` gains `items: [TextRun]`; `text` stays and is the plain text
 - typescript: the `Content` type has `items` for text; the HTML renderer shows bold, italic and `http`/`https`/`mailto` links in notes
 - Canonical tests v10: note cases, `notes` in the test runner
+- (breaking) bindings: `parse_recipe` returns a parse error instead of panicking, which aborted the app on iOS. Swift gets a throwing `parseRecipe` (`CooklangError.Parse(reason:)`), Kotlin a `CooklangException`; `reason` is the rendered diagnostics (#176 by @SAY-5)
+- bindings: UniFFI 0.33. The Kotlin bindings are generated with `java_8_compatible`, so they still run on Android 8 (API 26)
 
 ## 0.23.0 - 2026-11-28
 - (breaking) Range values (`@garlic{2-3%cloves}`, `~{25-30%minutes}`) are core syntax (spec proposal 0011): they are parsed without `Extensions::RANGE_VALUES`, which now does nothing. The canonical parser (`CooklangParser::canonical()`, used by the Swift/Kotlin bindings' `parse_recipe`) and shopping list quantities return `Value::Range` where they returned text before. A range with a unit but no `%` (`{1-2 handfuls}`) still needs `ADVANCED_UNITS`
