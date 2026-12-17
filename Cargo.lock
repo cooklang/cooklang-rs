@@ -280,7 +280,7 @@ dependencies = [
 
 [[package]]
 name = "cooklang"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
  "bitflags",
  "codesnake",
@@ -313,7 +313,7 @@ dependencies = [
 
 [[package]]
 name = "cooklang-bindings"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
  "anyhow",
  "cooklang",
@@ -332,7 +332,7 @@ dependencies = [
 
 [[package]]
 name = "cooklang-ingredient-parser"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
  "cooklang",
  "serde",
