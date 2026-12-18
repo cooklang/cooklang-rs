@@ -2,6 +2,9 @@
 
 ## Unreleased - ReleaseDate
 
+## 0.24.1 - 2026-12-18
+- Dependency updates only. The mobile and npm builds pick them up; nothing changes in the parser or the API
+
 ## 0.24.0 - 2026-12-17
 - (breaking) Inline formatting in notes (spec proposal 0022): emphasis (`*text*`, `_text_`), strong emphasis (`**text**`, `__text__`) and links (`[text](destination)`) are read in `>` notes with the CommonMark 0.31.2 rules; nothing else of Markdown is. An escaped character (`\*`, `\_`, `\[`) never opens or closes formatting. Steps, metadata, section names and ingredient notes are unchanged
 - (breaking) `Content::Text` holds a `Note` instead of a `String`: a list of `TextRun`s with `value` and optional `strong`, `emphasis` and `link`. `Note::text()` (and `Display`) gives the plain text, which for a note without formatting is the same string as before. `Content::unwrap_text` returns `&Note`
