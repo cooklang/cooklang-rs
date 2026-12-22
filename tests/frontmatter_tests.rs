@@ -1,3 +1,4 @@
+use cooklang::CooklangParser;
 use indoc::indoc;
 
 #[test]
@@ -173,4 +174,83 @@ fn test_completely_malformed_yaml() {
     assert_eq!(recipe.ingredients.len(), 2);
     assert_eq!(recipe.ingredients[0].name, "salt");
     assert_eq!(recipe.ingredients[1].name, "pepper");
+}
+
+const BOM: &str = "\u{feff}";
+
+/// Byte range of every label in the report
+fn label_spans(report: &cooklang::error::SourceReport) -> Vec<(usize, usize)> {
+    report
+        .iter()
+        .flat_map(|diag| &diag.labels)
+        .map(|(span, _)| (span.start(), span.end()))
+        .collect()
+}
+
+#[test]
+fn bom_before_frontmatter_is_skipped() {
+    let input = "\u{feff}---\ntitle: T\n---\n\nMix @flour{2%cups}.\n";
+
+    for parser in [CooklangParser::default(), CooklangParser::canonical()] {
+        let recipe = parser.parse(input).unwrap_output();
+        assert_eq!(recipe.metadata.title(), Some("T"));
+        assert_eq!(recipe.sections.len(), 1);
+        assert_eq!(recipe.sections[0].content.len(), 1, "only the real step");
+
+        let metadata = parser.parse_metadata(input).unwrap_output();
+        assert_eq!(metadata.title(), Some("T"));
+    }
+}
+
+#[test]
+fn bom_before_old_style_metadata_is_skipped() {
+    let input = "\u{feff}>> title: T\n\nMix @flour{2%cups}.\n";
+    let parser = CooklangParser::canonical();
+
+    let recipe = parser.parse(input).unwrap_output();
+    assert_eq!(recipe.metadata.title(), Some("T"));
+    assert_eq!(recipe.sections[0].content.len(), 1, "only the real step");
+
+    let metadata = parser.parse_metadata(input).unwrap_output();
+    assert_eq!(metadata.title(), Some("T"));
+}
+
+#[test]
+fn spans_include_the_bom() {
+    // bad YAML, bad metadata value, old style metadata, and an error in a step
+    for input in [
+        "---\ntitle: T\ntags: [test\n---\n\nMix.\n",
+        "---\ntitle: T\nservings: []\n---\n\nMix.\n",
+        ">> title: T\n\nMix.\n",
+        "---\ntitle: T\n---\n\nMix @flour{2%}.\n",
+        "Mix @flour{2%}.\n",
+    ] {
+        let without = label_spans(cooklang::parse(input).report());
+        let with = label_spans(cooklang::parse(&format!("{BOM}{input}")).report());
+
+        assert!(!without.is_empty(), "no labels for {input:?}");
+        let shifted: Vec<_> = without
+            .iter()
+            .map(|(start, end)| (start + BOM.len(), end + BOM.len()))
+            .collect();
+        assert_eq!(with, shifted, "{input:?}");
+    }
+}
+
+#[test]
+fn bom_is_only_skipped_at_the_start() {
+    let input = "---\ntitle: a\u{feff}b\n---\n\nMix\u{feff} it.\n";
+    let recipe = cooklang::parse(input).unwrap_output();
+    assert_eq!(recipe.metadata.title(), Some("a\u{feff}b"));
+    let text = serde_json::to_string(&recipe.sections).unwrap();
+    assert!(text.contains("Mix\u{feff} it."), "{text}");
+
+    // not at the start, so not a fence
+    for input in [
+        "\n\u{feff}---\ntitle: T\n---\n\nMix.\n",
+        "\u{feff}\u{feff}---\ntitle: T\n---\n\nMix.\n",
+    ] {
+        let recipe = cooklang::parse(input).unwrap_output();
+        assert_eq!(recipe.metadata.title(), None, "{input:?}");
+    }
 }

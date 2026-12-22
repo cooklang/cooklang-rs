@@ -135,6 +135,9 @@ pub enum BlockKind {
     Text,
 }
 
+/// Byte order mark some editors write at the start of UTF-8 files
+const BOM: char = '\u{feff}';
+
 /// Cooklang pull parser
 ///
 /// This parser is an iterator of [`Event`]. No analysis pass is performed yet,
@@ -156,14 +159,23 @@ where
 impl<'i> PullParser<'i, TokenStream<'i>> {
     /// Creates a new parser
     pub fn new(input: &'i str, extensions: Extensions) -> Self {
-        if let Some(fm) = frontmatter::parse_frontmatter(input) {
+        // Skip a leading byte order mark, but count it in the offsets so spans
+        // still point into `input`
+        let bom_len = if input.starts_with(BOM) {
+            BOM.len_utf8()
+        } else {
+            0
+        };
+        let text = &input[bom_len..];
+
+        if let Some(fm) = frontmatter::parse_frontmatter(text) {
             let mut events = VecDeque::new();
             events.push_back(Event::YAMLFrontMatter(Text::from_str(
                 fm.yaml_text,
-                fm.yaml_offset,
+                bom_len + fm.yaml_offset,
             )));
             let mut tokens = TokenStream::new(fm.cooklang_text);
-            tokens.offset(fm.cooklang_offset);
+            tokens.offset(bom_len + fm.cooklang_offset);
             Self {
                 input,
                 tokens: tokens.peekable(),
@@ -173,7 +185,8 @@ impl<'i> PullParser<'i, TokenStream<'i>> {
                 old_style_metadata: false,
             }
         } else {
-            let tokens = TokenStream::new(input);
+            let mut tokens = TokenStream::new(text);
+            tokens.offset(bom_len);
             Self {
                 input,
                 tokens: tokens.peekable(),
