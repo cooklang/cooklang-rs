@@ -1,6 +1,7 @@
 # Change Log
 
 ## Unreleased - ReleaseDate
+- A UTF-8 byte order mark at the start of a recipe is skipped, so the front matter (or `>>` metadata) on the first line is read instead of becoming a step. Spans still count it (#134)
 
 ## 0.24.1 - 2026-12-18
 - Dependency updates only. The mobile and npm builds pick them up; nothing changes in the parser or the API
