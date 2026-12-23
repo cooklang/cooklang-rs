@@ -126,9 +126,15 @@ impl Recipe {
     ) -> Result<(), ScaleError> {
         match target_unit {
             Some("servings") | Some("serving") => {
-                // Scale by servings - convert f64 to u32
-                let servings = target_value.round() as u32;
-                self.scale_to_servings(servings, converter)
+                // Scale by servings. The target may be fractional (2.5 servings),
+                // so compute the factor directly instead of rounding the target.
+                let base = self
+                    .metadata
+                    .servings()
+                    .and_then(|s| s.as_number())
+                    .ok_or(ScaleError::InvalidServings)?;
+                self.scale(target_value / base as f64, converter);
+                Ok(())
             }
             Some(unit) => {
                 // Scale by yield with the specified unit

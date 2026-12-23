@@ -270,3 +270,17 @@ fn test_scaling_lock_on_timer_still_warns() {
     let (_, warnings) = parser.parse("Wait ~{=10%minutes}.").into_result().unwrap();
     assert!(!warnings.is_empty());
 }
+
+#[test]
+fn test_scale_to_target_fractional_servings() {
+    let parser = CooklangParser::new(Extensions::all(), Converter::default());
+    let (mut recipe, _) = parser
+        .parse("---\nservings: 1\n---\n\nSimmer @beans{100%g}.\n")
+        .into_result()
+        .unwrap();
+    recipe
+        .scale_to_target(2.5, Some("servings"), parser.converter())
+        .unwrap();
+    let beans = recipe.ingredients[0].quantity.as_ref().unwrap();
+    assert_eq!(beans.value().to_string(), "250");
+}
