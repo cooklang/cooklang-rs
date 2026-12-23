@@ -17,6 +17,8 @@
 //! milk = { expire = "10.05.2024", quantity = "1%L" }
 //! ```
 //!
+//! Items written before the first section header go to the `general` section.
+//!
 //! This module is only available with the `pantry` [feature](crate::_features).
 //!
 use std::{
@@ -329,6 +331,11 @@ fn parse_core(
             message: "Expected TOML table at root".to_string(),
         })?;
 
+    // `toml::Value` does not tell `key = { .. }` apart from a `[key]` header
+    let document: toml_edit::DocumentMut = input.parse().map_err(|e| PantryConfError::Parse {
+        message: format!("TOML parse error: {}", e),
+    })?;
+
     let mut sections = IndexMap::new();
     let mut general_items = Vec::new(); // For top-level items
 
@@ -352,6 +359,25 @@ fn parse_core(
                     low: None,
                 }));
                 continue; // Skip to next item
+            }
+            toml::Value::Table(attrs)
+                if document
+                    .get(section_name)
+                    .is_some_and(|item| item.is_inline_table())
+                    && is_item_attributes(attrs) =>
+            {
+                // Top-level item with attributes: key = { quantity = "..", .. }
+                general_items.push(parse_item_from_table(
+                    {
+                        let mut table = attrs.clone();
+                        table.insert("name".into(), section_name.clone().into());
+                        table
+                    },
+                    "general",
+                    lenient,
+                    report.as_deref_mut(),
+                )?);
+                continue;
             }
             toml::Value::Table(section_table) => {
                 // This is a section table like [freezer]
@@ -507,7 +533,10 @@ fn parse_core(
 
     // Add top-level items to "general" section if any exist
     if !general_items.is_empty() {
-        sections.insert("general".to_string(), general_items);
+        sections
+            .entry("general".to_string())
+            .or_insert_with(Vec::new)
+            .extend(general_items);
     }
 
     // Normalize WithAttributes-with-no-attributes back to Simple, so
@@ -542,6 +571,15 @@ fn parse_core(
         sections,
         ingredient_index,
     })
+}
+
+/// Whether a top-level inline table describes an item rather than a section:
+/// it has only item attributes, all of them strings.
+fn is_item_attributes(table: &toml::map::Map<String, toml::Value>) -> bool {
+    !table.is_empty()
+        && table.iter().all(|(key, value)| {
+            matches!(key.as_str(), "bought" | "expire" | "quantity" | "low") && value.is_str()
+        })
 }
 
 fn parse_item_from_table(
@@ -681,8 +719,7 @@ pub fn parse_lenient(input: &str) -> PassResult<PantryConf> {
 pub fn to_toml_string(conf: &PantryConf) -> String {
     let mut doc = toml_edit::DocumentMut::new();
 
-    // General items go at the top level as plain strings (the parser treats
-    // top-level inline tables as section headers, not items).
+    // General items go at the top level, without a section header
     if let Some(general_items) = conf.sections.get("general") {
         for item in general_items {
             doc[item.name()] = general_item_to_toml_item(item);
@@ -732,15 +769,18 @@ fn item_to_toml_item(item: &PantryItem) -> toml_edit::Item {
     }
 }
 
-/// Convert a pantry item to a plain-string `toml_edit::Item` for use at the
-/// top level ("general" section).  The parser only supports `key = "string"`
-/// at the top level.
+/// Convert a pantry item to a `toml_edit::Item` for use at the top level
+/// ("general" section): a plain string, or an inline table if the item has
+/// attributes besides its quantity.
 fn general_item_to_toml_item(item: &PantryItem) -> toml_edit::Item {
     match item {
         PantryItem::Simple(_) => toml_edit::value(""),
-        PantryItem::WithAttributes(attrs) => {
+        PantryItem::WithAttributes(attrs)
+            if attrs.bought.is_none() && attrs.expire.is_none() && attrs.low.is_none() =>
+        {
             toml_edit::value(attrs.quantity.as_deref().unwrap_or(""))
         }
+        PantryItem::WithAttributes(_) => item_to_toml_item(item),
     }
 }
 
@@ -1135,6 +1175,41 @@ rice = "5%kg"
         // Now it should find it
         assert!(pantry.has_ingredient("rice"));
         assert!(pantry.has_ingredient("RICE"));
+    }
+
+    #[test]
+    fn top_level_item_with_attributes() {
+        let input = r#"
+salt = { quantity = "1%kg", expire = "2027-01-01" }
+freezer = { peas = "1%kg" }
+
+[general]
+flour = "2%kg"
+"#;
+        let p = parse(input).unwrap();
+
+        let general = &p.sections["general"];
+        assert_eq!(general.len(), 2);
+        let (section, salt) = p.find_ingredient("salt").unwrap();
+        assert_eq!(section, "general");
+        assert_eq!(salt.quantity(), Some("1%kg"));
+        assert_eq!(salt.expire(), Some("2027-01-01"));
+        assert!(p.has_ingredient("flour"));
+
+        // An inline table of items is still a section
+        assert_eq!(p.sections["freezer"][0].name(), "peas");
+    }
+
+    #[test]
+    fn roundtrip_general_item_with_attributes() {
+        let input = r#"
+[general]
+salt = { quantity = "1%kg", bought = "2026-01-01", expire = "2027-01-01", low = "100%g" }
+pepper = "1%jar"
+"#;
+        let p = parse(input).unwrap();
+        let p2 = parse(&to_toml_string(&p)).unwrap();
+        assert_eq!(p, p2);
     }
 
     #[test]
