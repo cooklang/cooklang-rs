@@ -126,9 +126,21 @@ impl Parser {
         FallibleResult::new(value, report, input)
     }
 
-    pub fn parse(&self, input: &str, scale: Option<f64>) -> ScaledRecipeWithReport {
+    /// Parses a recipe. Throws an `Error` with the rendered diagnostics when the
+    /// recipe has errors that leave no output.
+    pub fn parse(
+        &self,
+        input: &str,
+        scale: Option<f64>,
+    ) -> Result<ScaledRecipeWithReport, JsError> {
         let (recipe, report) = self.parser.parse(input).into_tuple();
-        let mut recipe = recipe.expect("expected recipe");
+        let Some(mut recipe) = recipe else {
+            let mut reason = Vec::new();
+            report
+                .write("recipe", input, false, &mut reason)
+                .expect("writing to a Vec does not fail");
+            return Err(JsError::new(&String::from_utf8_lossy(&reason)));
+        };
 
         let report = display_report(report, input);
 
@@ -168,7 +180,7 @@ impl Parser {
             metadata,
             report,
         };
-        data
+        Ok(data)
     }
 
     /// returns vector of indices in r.recipe.ingredients and their quantities

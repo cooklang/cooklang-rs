@@ -63,3 +63,19 @@ A step. @ingredient #ware ~timer{2min}
     expect(recipe.timers[0].name).toEqual("timer");
     expect(recipe.inlineQuantities).toEqual([]);
 });
+
+it("throws the parse error for a recipe that does not parse", () => {
+    const parser = new CooklangParser();
+    expect(() => parser.parse("Add @{} to the pan.")).toThrowError(/Invalid ingredient name/);
+    expect(() => parser.parse("#pan{%}")).toThrowError(Error);
+});
+
+it("keeps parsing after repeated parse errors", () => {
+    const parser = new CooklangParser();
+    for (let i = 0; i < 2000; i++) {
+        expect(() => parser.parse("Add @{} to the pan.")).toThrowError(Error);
+    }
+    const [recipe] = parser.parse("Add @salt.");
+    expect(recipe.ingredients[0].name).toEqual("salt");
+    expect(new CooklangParser().parse("Add @salt.")[0].ingredients.length).toEqual(1);
+});

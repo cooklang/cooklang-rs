@@ -54,6 +54,8 @@ const parser = new Parser();
 const recipe = parser.parse(recipeText);
 ```
 
+`parse` throws an `Error` when the recipe has errors that leave no recipe (for example `@{}`); its message is the rendered diagnostics.
+
 ### Recipe Structure
 
 The parsed recipe contains:
