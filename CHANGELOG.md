@@ -6,6 +6,7 @@
 - A top-level pantry item with attributes (`salt = { quantity = "1%kg" }`) is read as an item of the `general` section, not as a section named after it. An inline table with any other key is still a section
 - Writing a pantry keeps `bought`, `expire` and `low` of `general` items
 - Top-level pantry items no longer replace the items of a `[general]` section
+- typescript: `parse` throws an `Error` with the rendered diagnostics for a recipe that does not parse (`Add @{} to the pan.`, `#pan{%}`), instead of panicking with `RuntimeError: unreachable`; repeated panics left the module unusable (#184)
 
 ## 0.24.1 - 2026-12-18
 - Dependency updates only. The mobile and npm builds pick them up; nothing changes in the parser or the API

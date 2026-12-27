@@ -302,6 +302,11 @@ export class CooklangParser {
         this.parser = new Parser();
     }
 
+    /**
+     * Parses a recipe and returns it with the rendered warnings and errors.
+     * Throws an `Error` whose message is the rendered diagnostics when the
+     * recipe has errors that leave no recipe, such as `@{}`.
+     */
     parse(input: string, scale?: number | null): [CooklangRecipe, string] {
         let raw = this.parser.parse(input, scale);
         return [new CooklangRecipe(raw, this.parser.group_ingredients(raw), this.parser.group_cookware(raw)), raw.report];
