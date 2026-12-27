@@ -461,6 +461,43 @@ impl CooklangValueExt for serde_yaml::Value {
     }
 }
 
+/// Leading whole number of a servings string such as "6 portions".
+///
+/// The number may be followed by a unit, which must start with a letter and
+/// contain no other number. So "2-3 portions", "4 to 6", "2 1/2 cups",
+/// "1.5" and "6 portions (2 each)" are not read as a count.
+fn leading_servings_number(s: &str) -> Option<u32> {
+    let s = s.trim();
+    let digits = s.bytes().take_while(u8::is_ascii_digit).count();
+    if digits == 0 {
+        return None;
+    }
+    let rest = &s[digits..];
+    if !rest.is_empty() {
+        let unit = rest.trim_start();
+        if unit.len() == rest.len()
+            || !unit.starts_with(char::is_alphabetic)
+            || unit.chars().any(char::is_numeric)
+        {
+            return None;
+        }
+    }
+    s[..digits].parse().ok()
+}
+
+/// Replace the leading whole number of a servings string, keeping the unit.
+///
+/// A string that is a number but has no leading count, such as "+4", is
+/// replaced as a whole.
+pub(crate) fn replace_leading_servings_number(s: &str, n: u32) -> String {
+    if leading_servings_number(s).is_none() {
+        return n.to_string();
+    }
+    let start = s.len() - s.trim_start().len();
+    let digits = s[start..].bytes().take_while(u8::is_ascii_digit).count();
+    format!("{}{n}{}", &s[..start], &s[start + digits..])
+}
+
 fn value_as_tags(val: &serde_yaml::Value) -> Result<Vec<Cow<'_, str>>, MetadataError> {
     let entries = if let Some(s) = val.as_str() {
         s.split(',').map(|e| e.trim().into()).collect()
@@ -550,9 +587,10 @@ pub(crate) fn check_std_entry(
 ) -> Result<(), MetadataError> {
     match key {
         StdKey::Servings => {
-            value
-                .as_u32()
-                .ok_or(MetadataError::expect_type(MetaType::Number, value))?;
+            let leading = value.as_str().and_then(leading_servings_number).is_some();
+            if value.as_u32().is_none() && !leading {
+                return Err(MetadataError::expect_type(MetaType::Number, value));
+            }
         }
         StdKey::Tags => {
             value_as_tags(value)?;
@@ -594,16 +632,20 @@ pub(crate) fn check_std_entry(
 pub enum Servings {
     /// Numeric servings count
     Number(u32),
-    /// String servings (when it can't be parsed as a number)
+    /// String servings, such as "6 portions", a range or "two"
     Text(String),
 }
 
 impl Servings {
     /// Get the numeric value if available
+    ///
+    /// For [`Servings::Text`] this is the leading whole number, so
+    /// "6 portions" gives `Some(6)`. Ranges, decimals and text without a
+    /// leading number give [`None`].
     pub fn as_number(&self) -> Option<u32> {
         match self {
             Servings::Number(n) => Some(*n),
-            Servings::Text(_) => None,
+            Servings::Text(s) => leading_servings_number(s),
         }
     }
 

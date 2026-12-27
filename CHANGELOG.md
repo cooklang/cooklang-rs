@@ -1,6 +1,7 @@
 # Change Log
 
 ## Unreleased - ReleaseDate
+- A `servings` value (or its aliases `serves` and `yield`) with a leading whole number followed by a unit (`6 portions`, `1 loaf`) is used for scaling, and the unit is kept when the recipe is scaled. It no longer warns as an unsupported value (#158)
 
 ## 0.24.2 - 2026-12-27
 - `Metadata::get(StdKey)` and the accessors built on it fall back to the key's alternative names (`picture`/`images`/`pictures` for `image`, `introduction` for `description`, `tag` for `tags`, `serves`/`yield` for `servings`, ...) when the canonical key is missing; the canonical key still wins when both are present. bindings: `metadata_get_std(.images)` returns the first entry of a list (#132, #186 by @sujal712)
