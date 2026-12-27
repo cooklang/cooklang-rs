@@ -1,6 +1,7 @@
 # Change Log
 
 ## Unreleased - ReleaseDate
+- `Metadata::get(StdKey)` and the accessors built on it fall back to the key's alternative names (`picture`/`images`/`pictures` for `image`, `introduction` for `description`, `tag` for `tags`, `serves`/`yield` for `servings`, ...) when the canonical key is missing; the canonical key still wins when both are present. bindings: `metadata_get_std(.images)` returns the first entry of a list (#132)
 - A UTF-8 byte order mark at the start of a recipe is skipped, so the front matter (or `>>` metadata) on the first line is read instead of becoming a step. Spans still count it (#134)
 
 ## 0.24.1 - 2026-12-18
