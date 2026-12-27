@@ -73,7 +73,6 @@ pub struct StdKeyParseError(String);
 impl FromStr for StdKey {
     type Err = StdKeyParseError;
 
-    // TODO: error: alternative names are neither used as aliases nor emitted as custom tags
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let k = match s {
             "title" => Self::Title,
@@ -94,6 +93,38 @@ impl FromStr for StdKey {
             _ => return Err(StdKeyParseError(s.to_string())),
         };
         Ok(k)
+    }
+}
+
+impl StdKey {
+    /// The key's canonical name followed by the alternative names that
+    /// [`StdKey::from_str`] also accepts.
+    fn names(&self) -> &'static [&'static str] {
+        match self {
+            StdKey::Title => &["title"],
+            StdKey::Description => &["description", "introduction"],
+            StdKey::Tags => &["tags", "tag"],
+            StdKey::Author => &["author"],
+            StdKey::Source => &["source"],
+            StdKey::Servings => &["servings", "serves", "yield"],
+            StdKey::Course => &["course", "category"],
+            StdKey::Locale => &["locale"],
+            StdKey::Time => &["time", "duration", "time required"],
+            StdKey::PrepTime => &["prep time", "prep_time"],
+            StdKey::CookTime => &["cook time", "cook_time"],
+            StdKey::Difficulty => &["difficulty"],
+            StdKey::Cuisine => &["cuisine"],
+            StdKey::Diet => &["diet"],
+            StdKey::Images => &["image", "images", "picture", "pictures"],
+        }
+    }
+
+    /// The first of [`Self::names`] present in `m`
+    fn find_name(&self, m: &serde_yaml::Mapping) -> Option<&'static str> {
+        self.names()
+            .iter()
+            .copied()
+            .find(|name| m.contains_key(*name))
     }
 }
 
@@ -146,7 +177,7 @@ impl Metadata {
 
     /// Description of the recipe
     ///
-    /// Just the `description` key as a string.
+    /// Just the `description` key (or `introduction`) as a string.
     pub fn description(&self) -> Option<&str> {
         self.get(StdKey::Description)
             .and_then(serde_yaml::Value::as_str)
@@ -154,7 +185,7 @@ impl Metadata {
 
     /// List of tags
     ///
-    /// The `tags` key [`as_tags`](CooklangValueExt::as_tags)
+    /// The `tags` key (or `tag`) [`as_tags`](CooklangValueExt::as_tags)
     pub fn tags(&self) -> Option<Vec<Cow<'_, str>>> {
         self.get(StdKey::Tags).and_then(CooklangValueExt::as_tags)
     }
@@ -249,10 +280,13 @@ mod private {
     impl<T> Sealed for T where T: serde_yaml::mapping::Index {}
 }
 
+/// Indexing with a [`StdKey`] uses its canonical name, or if that is missing,
+/// the first of its alternative names that is present (`picture` for
+/// [`StdKey::Images`], `introduction` for [`StdKey::Description`], ...).
 impl MetaIndex for StdKey {
     #[inline]
     fn index_into<'a>(&self, m: &'a serde_yaml::Mapping) -> Option<&'a serde_yaml::Value> {
-        m.get(self.as_ref())
+        m.get(self.find_name(m)?)
     }
 
     #[inline]
@@ -260,7 +294,7 @@ impl MetaIndex for StdKey {
         &self,
         m: &'a mut serde_yaml::Mapping,
     ) -> Option<&'a mut serde_yaml::Value> {
-        m.get_mut(self.as_ref())
+        m.get_mut(self.find_name(m)?)
     }
 }
 
@@ -953,6 +987,55 @@ mod tests {
         t(StdKey::Cuisine);
         t(StdKey::Diet);
         t(StdKey::Images);
+    }
+
+    #[test]
+    fn std_key_names_parse_to_the_key() {
+        for k in [
+            StdKey::Title,
+            StdKey::Description,
+            StdKey::Tags,
+            StdKey::Author,
+            StdKey::Source,
+            StdKey::Servings,
+            StdKey::Course,
+            StdKey::Locale,
+            StdKey::Time,
+            StdKey::PrepTime,
+            StdKey::CookTime,
+            StdKey::Difficulty,
+            StdKey::Cuisine,
+            StdKey::Diet,
+            StdKey::Images,
+        ] {
+            assert_eq!(k.names()[0], k.as_ref());
+            for name in k.names() {
+                assert_eq!(StdKey::from_str(name).unwrap(), k, "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn std_key_reads_alternative_names() {
+        let m =
+            meta("picture: toast.jpg\nintroduction: Crispy.\ntag: [breakfast, quick]\nserves: 2\n");
+        assert_eq!(
+            m.get(StdKey::Images).and_then(serde_yaml::Value::as_str),
+            Some("toast.jpg")
+        );
+        assert_eq!(m.description(), Some("Crispy."));
+        assert_eq!(
+            m.tags(),
+            Some(vec![Cow::Borrowed("breakfast"), Cow::Borrowed("quick")])
+        );
+        assert!(m.servings().is_some());
+
+        // The canonical name wins over an alternative one.
+        let m = meta("pictures: b.jpg\nimage: a.jpg\n");
+        assert_eq!(
+            m.get(StdKey::Images).and_then(serde_yaml::Value::as_str),
+            Some("a.jpg")
+        );
     }
 
     fn meta(yaml: &str) -> Metadata {

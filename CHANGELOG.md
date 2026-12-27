@@ -1,6 +1,8 @@
 # Change Log
 
 ## Unreleased - ReleaseDate
+- `Metadata::get(StdKey)` and the accessors built on it fall back to the key's alternative names (`picture`/`images`/`pictures` for `image`, `introduction` for `description`, `tag` for `tags`, `serves`/`yield` for `servings`, ...) when the canonical key is missing; the canonical key still wins when both are present. bindings: `metadata_get_std(.images)` returns the first entry of a list (#132)
+- A UTF-8 byte order mark at the start of a recipe is skipped, so the front matter (or `>>` metadata) on the first line is read instead of becoming a step. Spans still count it (#134)
 - A top-level pantry item with attributes (`salt = { quantity = "1%kg" }`) is read as an item of the `general` section, not as a section named after it. An inline table with any other key is still a section
 - Writing a pantry keeps `bought`, `expire` and `low` of `general` items
 - Top-level pantry items no longer replace the items of a `[general]` section

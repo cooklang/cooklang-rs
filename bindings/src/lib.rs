@@ -358,11 +358,13 @@ pub fn metadata_get_std(recipe: &Arc<CooklangRecipe>, key: StdKey) -> Option<Str
         StdKey::Images => OriginalStdKey::Images,
         StdKey::Locale => OriginalStdKey::Locale,
     };
-    recipe
-        .metadata
-        .get(original_key)
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string())
+    let value = recipe.metadata.get(original_key)?;
+    // The images key may hold a list; its first entry is the main image.
+    let value = match value.as_sequence() {
+        Some(list) if original_key == OriginalStdKey::Images => list.first()?,
+        _ => value,
+    };
+    value.as_str().map(|s| s.to_string())
 }
 
 /// Gets all non-standard (custom) metadata keys
@@ -897,6 +899,41 @@ Cook something delicious
             Servings::Text { value } => assert_eq!(value, "2-3 portions"),
             _ => panic!("Expected text servings"),
         }
+    }
+
+    #[test]
+    fn test_metadata_get_std_alternative_names() {
+        use crate::{metadata_custom_keys, metadata_get_std, parse_recipe, StdKey};
+
+        for images in [
+            "image: a.jpg",
+            "images: a.jpg",
+            "picture: a.jpg",
+            "pictures: a.jpg",
+            "image: [a.jpg, b.jpg]",
+        ] {
+            let recipe = parse_recipe(format!("---\n{images}\n---\nToast.\n"), 1.0).unwrap();
+            assert_eq!(
+                metadata_get_std(&recipe, StdKey::Images).as_deref(),
+                Some("a.jpg"),
+                "{images}"
+            );
+            assert!(metadata_custom_keys(&recipe).is_empty(), "{images}");
+        }
+
+        let recipe = parse_recipe(
+            "---\nintroduction: Crispy.\ntag: breakfast\n---\nToast.\n".to_string(),
+            1.0,
+        )
+        .unwrap();
+        assert_eq!(
+            metadata_get_std(&recipe, StdKey::Description).as_deref(),
+            Some("Crispy.")
+        );
+        assert_eq!(
+            metadata_get_std(&recipe, StdKey::Tags).as_deref(),
+            Some("breakfast")
+        );
     }
 
     #[test]
