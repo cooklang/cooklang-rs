@@ -1,6 +1,7 @@
 # Change Log
 
 ## Unreleased - ReleaseDate
+- `Metadata::get(StdKey)` and the accessors built on it fall back to the key's alternative names (`picture`/`images`/`pictures` for `image`, `introduction` for `description`, `tag` for `tags`, `serves`/`yield` for `servings`, ...) when the canonical key is missing; the canonical key still wins when both are present. bindings: `metadata_get_std(.images)` returns the first entry of a list (#132)
 
 ## 0.24.1 - 2026-12-18
 - Dependency updates only. The mobile and npm builds pick them up; nothing changes in the parser or the API
