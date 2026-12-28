@@ -507,7 +507,8 @@ impl Quantity {
         let value = ConvertValue::try_from(self.value())?;
 
         let (new_value, new_unit) = converter.convert(value, unit, to)?;
-        *self = Quantity::new(new_value.into(), Some(new_unit.symbol().to_string()));
+        self.value = new_value.into();
+        self.unit = Some(new_unit.symbol().to_string());
         match to {
             ConvertTo::Unit(_) => {
                 self.try_fraction(converter);
@@ -620,7 +621,8 @@ impl Quantity {
             }
             Value::Text(_) => unreachable!(),
         };
-        *self = Quantity::new(new_value, Some(new_unit.symbol().to_string()));
+        self.value = new_value;
+        self.unit = Some(new_unit.symbol().to_string());
         Ok(true)
     }
 

@@ -1,6 +1,7 @@
 # Change Log
 
 ## Unreleased - ReleaseDate
+- Converting a quantity to another unit keeps it scalable. Scaling a recipe a second time, or after `Recipe::convert`, only scaled the ingredients without a unit
 
 ## 0.24.2 - 2026-12-27
 - `Metadata::get(StdKey)` and the accessors built on it fall back to the key's alternative names (`picture`/`images`/`pictures` for `image`, `introduction` for `description`, `tag` for `tags`, `serves`/`yield` for `servings`, ...) when the canonical key is missing; the canonical key still wins when both are present. bindings: `metadata_get_std(.images)` returns the first entry of a list (#132, #186 by @sujal712)
