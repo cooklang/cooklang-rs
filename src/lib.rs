@@ -78,6 +78,7 @@ pub mod ingredient_list;
 pub mod located;
 pub mod metadata;
 pub mod model;
+pub mod nutrition;
 #[cfg(feature = "pantry")]
 pub mod pantry;
 pub mod parser;

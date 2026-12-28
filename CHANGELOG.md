@@ -1,6 +1,8 @@
 # Change Log
 
 ## Unreleased - ReleaseDate
+- `Metadata::nutrition()` reads the `nutrition:` mapping (`calories: 263 kcal`, `fat: 12 g`): each entry with the nutrient its key names, whatever the spelling, and its amount in the unit of that nutrient. What is not a known nutrient or not an amount is kept as written. bindings: `metadata_nutrition` (#92)
+- New `nutrition` module: the table of nutrients, their names and units, and the reading of amounts, moved from CookCLI, where it was written by @Tloxipeuhca (cooklang/cookcli#916)
 
 ## 0.24.2 - 2026-12-27
 - `Metadata::get(StdKey)` and the accessors built on it fall back to the key's alternative names (`picture`/`images`/`pictures` for `image`, `introduction` for `description`, `tag` for `tags`, `serves`/`yield` for `servings`, ...) when the canonical key is missing; the canonical key still wins when both are present. bindings: `metadata_get_std(.images)` returns the first entry of a list (#132, #186 by @sujal712)
