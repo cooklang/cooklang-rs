@@ -25,8 +25,8 @@ var package = Package(
             path: "swift/Tests/CooklangParserTests"),
         .binaryTarget(
             name: "CooklangParserFFI",
-            url: "https://github.com/cooklang/cooklang-rs/releases/download/v0.24.2/CooklangParserFFI.xcframework.zip",
-            checksum: "851d4901d1cc578a1c91a64794302f1d74f2c2ebe13747b55a9e29050451f0f4"),
+            url: "https://github.com/cooklang/cooklang-rs/releases/download/v0.24.3/CooklangParserFFI.xcframework.zip",
+            checksum: "1e4617a74e1f9a39051bb21d279bfe412caf25371e9aa71feb44fa9b6e884fbd"),
     ]
 )
 

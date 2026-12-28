@@ -487,6 +487,22 @@ fileprivate final class UniffiHandleMap<T>: @unchecked Sendable {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterUInt8: FfiConverterPrimitive {
+    typealias FfiType = UInt8
+    typealias SwiftType = UInt8
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UInt8 {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: UInt8, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterUInt32: FfiConverterPrimitive {
     typealias FfiType = UInt32
     typealias SwiftType = UInt32
@@ -1608,6 +1624,93 @@ public func FfiConverterTypeNameAndUrl_lift(_ buf: RustBuffer) throws -> NameAnd
 }
 
 
+/**
+ * One entry of a recipe's `nutrition` metadata
+ */
+public struct NutritionEntry: Equatable, Hashable {
+    /**
+     * The key, as written ("saturated fat")
+     */
+    public let key: String
+    /**
+     * Canonical name of the nutrient ("saturatedFatContent"), whatever the
+     * spelling of the key. `None` if it is not a known nutrient.
+     */
+    public let nutrient: String?
+    /**
+     * How many decimals to show the amount with. `None` if it is not a known
+     * nutrient.
+     */
+    public let decimals: UInt8?
+    public let value: NutritionValue
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The key, as written ("saturated fat")
+         */key: String, 
+        /**
+         * Canonical name of the nutrient ("saturatedFatContent"), whatever the
+         * spelling of the key. `None` if it is not a known nutrient.
+         */nutrient: String?, 
+        /**
+         * How many decimals to show the amount with. `None` if it is not a known
+         * nutrient.
+         */decimals: UInt8?, value: NutritionValue) {
+        self.key = key
+        self.nutrient = nutrient
+        self.decimals = decimals
+        self.value = value
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension NutritionEntry: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNutritionEntry: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NutritionEntry {
+        return
+            try NutritionEntry(
+                key: FfiConverterString.read(from: &buf), 
+                nutrient: FfiConverterOptionString.read(from: &buf), 
+                decimals: FfiConverterOptionUInt8.read(from: &buf), 
+                value: FfiConverterTypeNutritionValue.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: NutritionEntry, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.key, into: &buf)
+        FfiConverterOptionString.write(value.nutrient, into: &buf)
+        FfiConverterOptionUInt8.write(value.decimals, into: &buf)
+        FfiConverterTypeNutritionValue.write(value.value, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNutritionEntry_lift(_ buf: RustBuffer) throws -> NutritionEntry {
+    return try FfiConverterTypeNutritionEntry.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeNutritionEntry_lower(_ value: NutritionEntry) -> RustBuffer {
+    return FfiConverterTypeNutritionEntry.lower(value)
+}
+
+
 public struct ParsedIngredient: Equatable, Hashable {
     public let name: String
     public let amount: IngredientAmount?
@@ -2664,6 +2767,89 @@ public func FfiConverterTypeItem_lift(_ buf: RustBuffer) throws -> Item {
 
 
 /**
+ * What a recipe gives for one key of its `nutrition` metadata
+ */
+
+public enum NutritionValue: Equatable, Hashable {
+    
+    /**
+     * An amount for one serving. `unit` is empty if the recipe gives none for
+     * a key that is not a known nutrient.
+     */
+    case amount(amount: Double, unit: String
+    )
+    /**
+     * Anything else, as written: "1 bowl", "<1 g"
+     */
+    case text(value: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension NutritionValue: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNutritionValue: FfiConverterRustBuffer {
+    typealias SwiftType = NutritionValue
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NutritionValue {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .amount(amount: try FfiConverterDouble.read(from: &buf), unit: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 2: return .text(value: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: NutritionValue, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .amount(amount,unit):
+            writeInt(&buf, Int32(1))
+            FfiConverterDouble.write(amount, into: &buf)
+            FfiConverterString.write(unit, into: &buf)
+            
+        
+        case let .text(value):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(value, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNutritionValue_lift(_ buf: RustBuffer) throws -> NutritionValue {
+    return try FfiConverterTypeNutritionValue.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeNutritionValue_lower(_ value: NutritionValue) -> RustBuffer {
+    return FfiConverterTypeNutritionValue.lower(value)
+}
+
+
+
+/**
  * Type of quantity value in a grouped quantity
  */
 
@@ -3340,6 +3526,30 @@ public func FfiConverterTypeValue_lift(_ buf: RustBuffer) throws -> Value {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionUInt8: FfiConverterRustBuffer {
+    typealias SwiftType = UInt8?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterUInt8.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterUInt8.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionUInt32: FfiConverterRustBuffer {
     typealias SwiftType = UInt32?
 
@@ -3604,6 +3814,30 @@ fileprivate struct FfiConverterOptionSequenceString: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionSequenceTypeNutritionEntry: FfiConverterRustBuffer {
+    typealias SwiftType = [NutritionEntry]?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterSequenceTypeNutritionEntry.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterSequenceTypeNutritionEntry.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceUInt32: FfiConverterRustBuffer {
     typealias SwiftType = [UInt32]
 
@@ -3746,6 +3980,31 @@ fileprivate struct FfiConverterSequenceTypeIngredient: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeIngredient.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeNutritionEntry: FfiConverterRustBuffer {
+    typealias SwiftType = [NutritionEntry]
+
+    public static func write(_ value: [NutritionEntry], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeNutritionEntry.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [NutritionEntry] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [NutritionEntry]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeNutritionEntry.read(from: &buf))
         }
         return seq
     }
@@ -4269,6 +4528,25 @@ public func metadataGetStd(recipe: CooklangRecipe, key: StdKey) -> String?  {
 })
 }
 /**
+ * Gets the nutrition values from recipe metadata
+ *
+ * # Arguments
+ * * `recipe` - The recipe to get nutrition from
+ *
+ * # Returns
+ * The entries of the `nutrition` mapping in the order they are written, for one
+ * serving: they do not change when the recipe is scaled. `None` if there is no
+ * such mapping
+ */
+public func metadataNutrition(recipe: CooklangRecipe) -> [NutritionEntry]?  {
+    return try!  FfiConverterOptionSequenceTypeNutritionEntry.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_cooklang_bindings_fn_func_metadata_nutrition(
+        FfiConverterTypeCooklangRecipe_lower(recipe),uniffiCallStatus
+    )
+})
+}
+/**
  * Gets the servings from recipe metadata
  *
  * # Arguments
@@ -4652,6 +4930,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_cooklang_bindings_checksum_func_metadata_get_std() != 12271) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_cooklang_bindings_checksum_func_metadata_nutrition() != 47743) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_cooklang_bindings_checksum_func_metadata_servings() != 52071) {
