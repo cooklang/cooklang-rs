@@ -1,6 +1,7 @@
 # Change Log
 
 ## Unreleased - ReleaseDate
+- A `servings` value (or its aliases `serves` and `yield`) with a leading whole number followed by a unit (`6 portions`, `1 loaf`) is used for scaling, and the unit is kept when the recipe is scaled. It no longer warns as an unsupported value (#158)
 
 ## 0.24.3 - 2026-12-28
 - `Metadata::nutrition()` reads the `nutrition:` mapping (`calories: 263 kcal`, `fat: 12 g`): each entry with the nutrient its key names, whatever the spelling, and its amount in the unit of that nutrient. What is not a known nutrient or not an amount is kept as written. bindings: `metadata_nutrition` (#92, #191)

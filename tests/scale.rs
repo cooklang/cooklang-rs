@@ -284,3 +284,105 @@ fn test_scale_to_target_fractional_servings() {
     let beans = recipe.ingredients[0].quantity.as_ref().unwrap();
     assert_eq!(beans.value().to_string(), "250");
 }
+
+fn servings_metadata(recipe: &cooklang::Recipe) -> Option<&str> {
+    recipe
+        .metadata
+        .get(cooklang::metadata::StdKey::Servings)
+        .and_then(|v| v.as_str())
+}
+
+#[test]
+fn test_servings_with_leading_number_and_unit() {
+    let parser = CooklangParser::new(Extensions::all(), Converter::default());
+    let input = "---\nservings: 6 portions\n---\n\nMix @flour{3%cups}.\n";
+    let (mut recipe, warnings) = parser.parse(input).into_result().unwrap();
+    assert!(warnings.is_empty(), "unexpected warnings: {warnings:?}");
+
+    let servings = recipe.metadata.servings().unwrap();
+    assert_eq!(servings.as_number(), Some(6));
+    assert_eq!(servings.as_text(), Some("6 portions"));
+
+    recipe.scale_to_servings(12, parser.converter()).unwrap();
+    let flour = recipe.ingredients[0].quantity.as_ref().unwrap();
+    assert_eq!(flour.value().to_string(), "6");
+    assert_eq!(servings_metadata(&recipe), Some("12 portions"));
+}
+
+#[test]
+fn test_servings_range_is_not_a_leading_count() {
+    let parser = CooklangParser::new(Extensions::all(), Converter::default());
+    for value in [
+        "2-3 portions",
+        "4 - 6",
+        "4 \u{2013} 6",
+        "4 \u{2014} 6",
+        "4 ~ 6",
+        "4 to 6",
+        "4 To 6",
+        "4 or 5",
+        "4 and 5",
+        "4 bis 6",
+        "4 , 6",
+        "4 + 2",
+        "2 1/2 cups",
+        "2 \u{00bd} cups",
+        "1.5 cups",
+        "6 portions (2 each)",
+    ] {
+        let input = format!("---\nservings: {value}\n---\n\nMix @flour{{3%cups}}.\n");
+        let (mut recipe, warnings) = parser.parse(&input).into_result().unwrap();
+        let messages: Vec<_> = warnings.iter().map(|w| w.message.as_ref()).collect();
+        assert_eq!(
+            messages,
+            ["Unsupported value for key: 'servings'"],
+            "{value}"
+        );
+        assert_eq!(
+            recipe.metadata.servings().unwrap().as_number(),
+            None,
+            "{value}"
+        );
+
+        assert!(recipe.scale_to_servings(12, parser.converter()).is_err());
+        recipe.scale(2.0, parser.converter());
+        let flour = recipe.ingredients[0].quantity.as_ref().unwrap();
+        assert_eq!(flour.value().to_string(), "6", "{value}");
+        assert_eq!(servings_metadata(&recipe), Some(value));
+    }
+}
+
+#[test]
+fn test_scale_to_target_servings_with_unit() {
+    let parser = CooklangParser::new(Extensions::all(), Converter::default());
+    let input = "---\nservings: 6 portions\n---\n\nMix @flour{3%cups}.\n";
+    let mut recipe = parser.parse(input).unwrap_output();
+
+    recipe
+        .scale_to_target(12.0, Some("servings"), parser.converter())
+        .unwrap();
+    let flour = recipe.ingredients[0].quantity.as_ref().unwrap();
+    assert_eq!(flour.value().to_string(), "6");
+    assert_eq!(servings_metadata(&recipe), Some("12 portions"));
+}
+
+#[test]
+fn test_yield_alias_with_leading_number_and_unit() {
+    let parser = CooklangParser::new(Extensions::all(), Converter::default());
+    let input = "---\nyield: 15 cups worth\n---\n\nMix @flour{3%cups}.\n";
+    let (mut recipe, warnings) = parser.parse(input).into_result().unwrap();
+    assert!(warnings.is_empty(), "unexpected warnings: {warnings:?}");
+    assert_eq!(recipe.metadata.servings().unwrap().as_number(), Some(15));
+
+    recipe.scale_to_servings(30, parser.converter()).unwrap();
+    let flour = recipe.ingredients[0].quantity.as_ref().unwrap();
+    assert_eq!(flour.value().to_string(), "6");
+    assert_eq!(servings_metadata(&recipe), Some("30 cups worth"));
+
+    // The "number%unit" yield format is not a servings count
+    let input = "---\nyield: 500%ml\n---\n\nMix @flour{3%cups}.\n";
+    let (recipe, warnings) = parser.parse(input).into_result().unwrap();
+    let messages: Vec<_> = warnings.iter().map(|w| w.message.as_ref()).collect();
+    assert_eq!(messages, ["Unsupported value for key: 'yield'"]);
+    assert_eq!(recipe.metadata.servings().unwrap().as_number(), None);
+}

@@ -40,8 +40,13 @@ impl Recipe {
                 {
                     // Preserve the original type (string or number)
                     match servings_value {
-                        serde_yaml::Value::String(_) => {
-                            *servings_value = serde_yaml::Value::String(new_servings.to_string());
+                        serde_yaml::Value::String(text) => {
+                            *servings_value = serde_yaml::Value::String(
+                                crate::metadata::replace_leading_servings_number(
+                                    text,
+                                    new_servings,
+                                ),
+                            );
                         }
                         _ => {
                             *servings_value =
@@ -92,8 +97,10 @@ impl Recipe {
         if let Some(servings_value) = self.metadata.get_mut(crate::metadata::StdKey::Servings) {
             // Preserve the original type (string or number)
             match servings_value {
-                serde_yaml::Value::String(_) => {
-                    *servings_value = serde_yaml::Value::String(target.to_string());
+                serde_yaml::Value::String(text) => {
+                    *servings_value = serde_yaml::Value::String(
+                        crate::metadata::replace_leading_servings_number(text, target),
+                    );
                 }
                 _ => {
                     *servings_value = serde_yaml::Value::Number(serde_yaml::Number::from(target));
