@@ -135,6 +135,9 @@ This library exports methods:
     // Returns the recipe time (total or prep+cook)
     metadata_time(recipe: &CooklangRecipe) -> Option<RecipeTime>;
 
+    // Returns the entries of the `nutrition` mapping, for one serving
+    metadata_nutrition(recipe: &CooklangRecipe) -> Option<Vec<NutritionEntry>>;
+
     // Get a custom metadata value by key
     metadata_get(recipe: &CooklangRecipe, key: String) -> Option<String>;
 
@@ -351,6 +354,24 @@ This library exports methods:
             prep_time: Option<u32>,
             cook_time: Option<u32>,
         },
+    }
+
+    /// One entry of the `nutrition` metadata
+    struct NutritionEntry {
+        /// The key, as written (e.g., "saturated fat")
+        key: String,
+        /// Canonical name of the nutrient (e.g., "saturatedFatContent"), if known
+        nutrient: Option<String>,
+        /// How many decimals to show the amount with, if the nutrient is known
+        decimals: Option<u8>,
+        value: NutritionValue,
+    }
+
+    enum NutritionValue {
+        /// An amount for one serving (e.g., 2 g)
+        Amount { amount: f64, unit: String },
+        /// Anything else, as written (e.g., "1 bowl")
+        Text { value: String },
     }
 
     /// Standard metadata keys

@@ -314,6 +314,23 @@ pub fn metadata_time(recipe: &Arc<CooklangRecipe>) -> Option<RecipeTime> {
     recipe.metadata.time(&converter).map(|t| t.clone().into())
 }
 
+/// Gets the nutrition values from recipe metadata
+///
+/// # Arguments
+/// * `recipe` - The recipe to get nutrition from
+///
+/// # Returns
+/// The entries of the `nutrition` mapping in the order they are written, for one
+/// serving: they do not change when the recipe is scaled. `None` if there is no
+/// such mapping
+#[uniffi::export]
+pub fn metadata_nutrition(recipe: &Arc<CooklangRecipe>) -> Option<Vec<NutritionEntry>> {
+    recipe
+        .metadata
+        .nutrition()
+        .map(|entries| entries.into_iter().map(Into::into).collect())
+}
+
 /// Gets a custom metadata value by key
 ///
 /// # Arguments
@@ -934,6 +951,63 @@ Cook something delicious
             metadata_get_std(&recipe, StdKey::Tags).as_deref(),
             Some("breakfast")
         );
+    }
+
+    #[test]
+    fn test_metadata_nutrition() {
+        use crate::{metadata_nutrition, parse_recipe, NutritionEntry, NutritionValue};
+
+        let text = r#"---
+servings: 8
+nutrition:
+  calories: 263 kcal
+  saturated fat: 2 g
+  sodium: 0.646 g
+  serving size: 1 bowl
+---
+Boil @water{1%l}.
+"#;
+        let entry = |key: &str, nutrient: Option<&str>, decimals, value| NutritionEntry {
+            key: key.to_string(),
+            nutrient: nutrient.map(str::to_string),
+            decimals,
+            value,
+        };
+        let amount = |amount, unit: &str| NutritionValue::Amount {
+            amount,
+            unit: unit.to_string(),
+        };
+        let expected = vec![
+            entry("calories", Some("calories"), Some(0), amount(263.0, "kcal")),
+            entry(
+                "saturated fat",
+                Some("saturatedFatContent"),
+                Some(1),
+                amount(2.0, "g"),
+            ),
+            entry(
+                "sodium",
+                Some("sodiumContent"),
+                Some(0),
+                amount(646.0, "mg"),
+            ),
+            entry(
+                "serving size",
+                None,
+                None,
+                NutritionValue::Text {
+                    value: "1 bowl".to_string(),
+                },
+            ),
+        ];
+        // per serving, so the same at any scale
+        for scale in [1.0, 2.0] {
+            let recipe = parse_recipe(text.to_string(), scale).unwrap();
+            assert_eq!(metadata_nutrition(&recipe), Some(expected.clone()));
+        }
+
+        let recipe = parse_recipe("---\nnutrition: 500 calories\n---\n".to_string(), 1.0).unwrap();
+        assert_eq!(metadata_nutrition(&recipe), None);
     }
 
     #[test]

@@ -10,6 +10,7 @@ use tsify::Tsify;
 
 use crate::{
     convert::{ConvertError, ConvertTo, ConvertUnit, ConvertValue, PhysicalQuantity, UnknownUnit},
+    nutrition::{self, NutritionEntry},
     Converter,
 };
 
@@ -263,6 +264,18 @@ impl Metadata {
     pub fn locale(&self) -> Option<(&str, Option<&str>)> {
         self.get(StdKey::Locale)
             .and_then(CooklangValueExt::as_locale)
+    }
+
+    /// Nutrition values of the recipe, for one serving
+    ///
+    /// The entries of the `nutrition` mapping, in the order they are written.
+    /// See [`nutrition`] for the keys and units it knows.
+    /// Scaling the recipe does not change them.
+    ///
+    /// `None` when the key is missing, is not a mapping or has nothing to show.
+    pub fn nutrition(&self) -> Option<Vec<NutritionEntry<'_>>> {
+        let entries = nutrition::entries(self.get("nutrition")?.as_mapping()?);
+        (!entries.is_empty()).then_some(entries)
     }
 }
 
@@ -932,6 +945,24 @@ impl From<&serde_yaml::Value> for MetaType {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nutrition_reads_the_mapping_only() {
+        let nutrition = |yaml: &str| {
+            let metadata = Metadata {
+                map: serde_yaml::from_str(yaml).unwrap(),
+            };
+            metadata.nutrition().map(|entries| entries.len())
+        };
+        assert_eq!(
+            nutrition("nutrition:\n  fat: 2 g\n  serving size: 1 bowl"),
+            Some(2)
+        );
+        assert_eq!(nutrition("nutrition: {}"), None);
+        assert_eq!(nutrition("nutrition: 500 calories"), None);
+        assert_eq!(nutrition("nutrition: [258%kcal]"), None);
+        assert_eq!(nutrition("calories: 300"), None);
+    }
 
     #[cfg(feature = "bundled_units")]
     #[test]

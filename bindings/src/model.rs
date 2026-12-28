@@ -5,6 +5,9 @@ use cooklang::metadata::{
     Servings as OriginalServings, StdKey as OriginalStdKey,
 };
 use cooklang::model::{Item as OriginalItem, RecipeReference as OriginalRecipeReference};
+use cooklang::nutrition::{
+    NutritionEntry as OriginalNutritionEntry, NutritionValue as OriginalNutritionValue,
+};
 use cooklang::quantity::{Quantity as OriginalQuantity, Value as OriginalValue};
 use cooklang::Recipe as OriginalRecipe;
 
@@ -347,6 +350,49 @@ impl From<OriginalNameAndUrl> for NameAndUrl {
         NameAndUrl {
             name: nu.name().map(|s| s.to_string()),
             url: nu.url().map(|s| s.to_string()),
+        }
+    }
+}
+
+/// What a recipe gives for one key of its `nutrition` metadata
+#[derive(uniffi::Enum, Debug, Clone, PartialEq)]
+pub enum NutritionValue {
+    /// An amount for one serving. `unit` is empty if the recipe gives none for
+    /// a key that is not a known nutrient.
+    Amount { amount: f64, unit: String },
+    /// Anything else, as written: "1 bowl", "<1 g"
+    Text { value: String },
+}
+
+/// One entry of a recipe's `nutrition` metadata
+#[derive(uniffi::Record, Debug, Clone, PartialEq)]
+pub struct NutritionEntry {
+    /// The key, as written ("saturated fat")
+    pub key: String,
+    /// Canonical name of the nutrient ("saturatedFatContent"), whatever the
+    /// spelling of the key. `None` if it is not a known nutrient.
+    pub nutrient: Option<String>,
+    /// How many decimals to show the amount with. `None` if it is not a known
+    /// nutrient.
+    pub decimals: Option<u8>,
+    pub value: NutritionValue,
+}
+
+impl From<OriginalNutritionEntry<'_>> for NutritionEntry {
+    fn from(entry: OriginalNutritionEntry<'_>) -> Self {
+        NutritionEntry {
+            key: entry.key.to_string(),
+            nutrient: entry.nutrient.map(|n| n.name.to_string()),
+            decimals: entry.nutrient.map(|n| n.decimals as u8),
+            value: match entry.value {
+                OriginalNutritionValue::Amount { amount, unit } => NutritionValue::Amount {
+                    amount,
+                    unit: unit.into_owned(),
+                },
+                OriginalNutritionValue::Text { text } => NutritionValue::Text {
+                    value: text.into_owned(),
+                },
+            },
         }
     }
 }
