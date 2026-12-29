@@ -363,7 +363,8 @@ pub trait CooklangValueExt: private::Sealed {
     ///
     /// This can be a single number or string like in
     /// [`as_minutes`](CooklangValueExt::as_minutes) or a mapping of `prep_time`
-    /// and `cook_time` where each of them is a number or string.
+    /// (or `prep`, `prep time`) and `cook_time` (or `cook`, `cook time`) where
+    /// each of them is a number or string. At least one is needed.
     fn as_time(&self, converter: &Converter) -> Option<RecipeTime>;
 
     /// Like [`serde_yaml::Value::as_u64`] but ensuring the value fits in a u32
@@ -520,14 +521,13 @@ fn value_as_time(
             let map = val
                 .as_mapping()
                 .ok_or(MetadataError::expect_type(MetaType::Mapping, val))?;
-            let prep_time = map
-                .get("prep")
-                .map(|v| value_as_minutes(v, converter))
-                .transpose()?;
-            let cook_time = map
-                .get("cook")
-                .map(|v| value_as_minutes(v, converter))
-                .transpose()?;
+            let prep = map.get("prep").or_else(|| StdKey::PrepTime.index_into(map));
+            let cook = map.get("cook").or_else(|| StdKey::CookTime.index_into(map));
+            if prep.is_none() && cook.is_none() {
+                return Err(MetadataError::BadMapping);
+            }
+            let prep_time = prep.map(|v| value_as_minutes(v, converter)).transpose()?;
+            let cook_time = cook.map(|v| value_as_minutes(v, converter)).transpose()?;
             Ok(RecipeTime::Composed {
                 prep_time,
                 cook_time,
@@ -998,6 +998,31 @@ mod tests {
         assert_eq!(f("1d1h1m"), None);
         assert_eq!(f("1d1h1m1s"), None);
         assert_eq!(f("1m1s"), None)
+    }
+
+    #[test]
+    fn time_mapping() {
+        let converter = Converter::default();
+        let time = |yaml: &str| meta(yaml).time(&converter);
+        let composed = |prep_time, cook_time| {
+            Some(RecipeTime::Composed {
+                prep_time,
+                cook_time,
+            })
+        };
+        for yaml in [
+            "time: { prep: 10, cook: 1h }",
+            "time: { prep_time: 10, cook_time: 1h }",
+            "time: { prep time: 10, cook time: 1h }",
+        ] {
+            assert_eq!(time(yaml), composed(Some(10), Some(60)), "{yaml}");
+        }
+        assert_eq!(time("time: { prep_time: 10 }"), composed(Some(10), None));
+        assert_eq!(time("time: { cook: 10 }"), composed(None, Some(10)));
+
+        // Without any of the keys there is no time
+        assert_eq!(time("time: {}"), None);
+        assert_eq!(time("time: { total: 10 }"), None);
     }
 
     #[test]
