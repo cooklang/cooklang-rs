@@ -122,7 +122,7 @@ impl RichError for ShoppingListError {
 pub fn parse(input: &str) -> Result<ShoppingList, ShoppingListError> {
     // Strip block comments [- ... -] before line-level parsing
     let stripped = strip_block_comments(input)?;
-    let lines = collect_lines(&stripped);
+    let lines = collect_lines(input, &stripped);
     let items = parse_items(&lines, 0, 0, lines.len())?;
     Ok(ShoppingList { items })
 }
@@ -130,14 +130,23 @@ pub fn parse(input: &str) -> Result<ShoppingList, ShoppingListError> {
 struct ParsedLine<'a> {
     content: &'a str,
     indent: usize,
+    /// Position of `content` in the input
     offset: usize,
 }
 
-fn collect_lines(input: &str) -> Vec<ParsedLine<'_>> {
+impl ParsedLine<'_> {
+    fn span(&self) -> Span {
+        Span::new(self.offset, self.offset + self.content.len())
+    }
+}
+
+/// `stripped` is the `input` without block comments, with the same lines and
+/// offsets.
+fn collect_lines<'a>(input: &str, stripped: &'a str) -> Vec<ParsedLine<'a>> {
     let mut lines = Vec::new();
     let mut offset = 0;
 
-    for line in input.split('\n') {
+    for (source, line) in input.split('\n').zip(stripped.split('\n')) {
         let line_len = line.len();
         let line = line.trim_end_matches('\r');
 
@@ -147,14 +156,16 @@ fn collect_lines(input: &str) -> Vec<ParsedLine<'_>> {
             None => line,
         };
 
-        let indent = content.len() - content.trim_start_matches(' ').len();
+        // A block comment before the content is not indentation
+        let indent = source.len() - source.trim_start_matches(' ').len();
+        let content_start = content.len() - content.trim_start().len();
         let content = content.trim();
 
         if !content.is_empty() {
             lines.push(ParsedLine {
                 content,
                 indent,
-                offset,
+                offset: offset + content_start,
             });
         }
 
@@ -164,9 +175,9 @@ fn collect_lines(input: &str) -> Vec<ParsedLine<'_>> {
     lines
 }
 
-/// Strip block comments `[- ... -]` from the input, preserving newlines so
-/// line numbers stay stable. Each block comment is replaced with a single
-/// space so adjacent tokens don't get glued together.
+/// Strip block comments `[- ... -]` from the input. Each comment is replaced
+/// with spaces up to its length in bytes, so offsets stay the same and
+/// adjacent tokens don't get glued together. Newlines are kept.
 ///
 /// Returns `ShoppingListError::Parse` if a `[-` is opened but never closed.
 fn strip_block_comments(input: &str) -> Result<String, ShoppingListError> {
@@ -177,6 +188,7 @@ fn strip_block_comments(input: &str) -> Result<String, ShoppingListError> {
         if c == '[' && input[i..].starts_with("[-") {
             // Skip the opening [-
             chars.next(); // skip '-'
+            result.push_str("  ");
             let open_offset = i;
             let mut terminated = false;
             // Find matching -]
@@ -185,10 +197,13 @@ fn strip_block_comments(input: &str) -> Result<String, ShoppingListError> {
                     Some((_, '\n')) => result.push('\n'),
                     Some((j, '-')) if input[j..].starts_with("-]") => {
                         chars.next(); // skip ']'
+                        result.push_str("  ");
                         terminated = true;
                         break;
                     }
-                    Some(_) => {} // drop character
+                    Some((_, dropped)) => {
+                        result.extend(std::iter::repeat_n(' ', dropped.len_utf8()))
+                    }
                     None => break,
                 }
             }
@@ -198,9 +213,6 @@ fn strip_block_comments(input: &str) -> Result<String, ShoppingListError> {
                     message: "unterminated block comment (missing `-]`)".to_string(),
                 });
             }
-            // Replace the block with a single space so surrounding tokens
-            // don't get glued together (e.g. "a[-x-]b" -> "a b").
-            result.push(' ');
         } else {
             result.push(c);
         }
@@ -226,21 +238,17 @@ fn parse_items(
         }
 
         if line.indent != base_indent {
-            return Err(ShoppingListError::InvalidIndentation {
-                span: Span::new(line.offset, line.offset + line.content.len()),
-            });
+            return Err(ShoppingListError::InvalidIndentation { span: line.span() });
         }
 
         // Selection line: `? ` followed by an ingredient or a recipe reference
         let (optional, line) = match line.content.strip_prefix("? ") {
             Some(rest) => {
                 if base_indent == 0 {
-                    return Err(ShoppingListError::TopLevelSelection {
-                        span: Span::new(line.offset, line.offset + line.content.len()),
-                    });
+                    return Err(ShoppingListError::TopLevelSelection { span: line.span() });
                 }
                 let rest = rest.trim_start();
-                let offset = line.offset + line.indent + (line.content.len() - rest.len());
+                let offset = line.offset + (line.content.len() - rest.len());
                 let line = ParsedLine {
                     content: rest,
                     indent: line.indent,
@@ -340,7 +348,7 @@ fn parse_ingredient_line(
             let quantity_text = &content[brace_start + 1..content.len() - 1];
             if name.is_empty() {
                 return Err(ShoppingListError::Parse {
-                    span: Span::new(line.offset, line.offset + content.len()),
+                    span: line.span(),
                     message: "ingredient name cannot be empty".to_string(),
                 });
             }
@@ -917,6 +925,30 @@ olive oil{4%l}";
             panic!("expected invalid multiplier");
         };
         assert_eq!(&input[span.range()], "x");
+    }
+
+    #[test]
+    fn error_spans_point_to_the_input() {
+        for (input, expected) in [
+            ("./Steak\n  ./sauces/chimichurri{x}", "x"),
+            ("./Steak\n  {2}", "{2}"),
+            ("./Steak\r\n    salt", "salt"),
+            ("  ? salt", "? salt"),
+            ("[- two\nlines -]\n./Steak{x}", "x"),
+            ("./Steak [- jalapeño -] {x}", "x"),
+            ("./Steak\n  [- maybe -] ? ./Sauce{x}", "x"),
+        ] {
+            let err = parse(input).unwrap_err();
+            let labels = err.labels();
+            assert_eq!(&input[labels[0].0.range()], expected, "{err} in {input:?}");
+        }
+    }
+
+    #[test]
+    fn block_comment_before_content_is_not_indentation() {
+        let commented = "[- a -] ./Steak\n  [- b -]salt{1%g}\n  [- c -]  ? oil\n[- d\ne -] pepper";
+        let plain = "./Steak\n  salt{1%g}\n  ? oil\npepper";
+        assert_eq!(parse(commented).unwrap(), parse(plain).unwrap());
     }
 
     #[test]
