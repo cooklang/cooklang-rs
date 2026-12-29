@@ -1,6 +1,7 @@
 # Change Log
 
 ## Unreleased - ReleaseDate
+- Shopping list errors point to the right place in indented lines and after a block comment, and a block comment at the start of a line (`[- half -] salt`) no longer counts as indentation
 
 ## 0.24.3 - 2026-12-28
 - `Metadata::nutrition()` reads the `nutrition:` mapping (`calories: 263 kcal`, `fat: 12 g`): each entry with the nutrient its key names, whatever the spelling, and its amount in the unit of that nutrient. What is not a known nutrient or not an amount is kept as written. bindings: `metadata_nutrition` (#92, #191)
