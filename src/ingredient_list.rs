@@ -1,5 +1,8 @@
 //! Generate ingredients lists from recipes
 
+#[cfg(feature = "aisle")]
+use std::collections::HashMap;
+
 use indexmap::IndexMap;
 use serde::Serialize;
 
@@ -362,15 +365,23 @@ impl IngredientList {
     ///
     /// Categories and ingredients within each category are returned in the same
     /// order as they appear in the aisle configuration.
-    /// Ingredients without category will be placed in `"other"`.
+    /// Ingredients without category will be placed in `"other"`, in the same
+    /// order as in this list.
+    ///
+    /// Names that belong to the same ingredient of the configuration are listed
+    /// once, under its common name. There is no converter here, so only
+    /// quantities with the same unit are added. Call
+    /// [`use_common_names`](Self::use_common_names) first to add all of them.
     #[cfg(feature = "aisle")]
     pub fn categorize(self, aisle: &AisleConf) -> CategorizedIngredientList {
-        // Build a lookup from the shopping list (lowercase name -> (original_name, quantity))
-        let mut shopping_lookup: IndexMap<String, (String, GroupedQuantity)> = self
-            .0
-            .into_iter()
-            .map(|(name, qty)| (name.to_lowercase(), (name, qty)))
-            .collect();
+        let mut items: Vec<Option<(String, GroupedQuantity)>> =
+            self.0.into_iter().map(Some).collect();
+
+        // Lowercase name -> indices in `items`. Names can differ only in case.
+        let mut lookup: HashMap<String, Vec<usize>> = HashMap::new();
+        for (index, (name, _)) in items.iter().flatten().enumerate() {
+            lookup.entry(name.to_lowercase()).or_default().push(index);
+        }
 
         let mut categorized = CategorizedIngredientList {
             categories: IndexMap::new(),
@@ -382,16 +393,34 @@ impl IngredientList {
             let mut category_list = IngredientList::new();
 
             for ingredient in &category.ingredients {
-                // Check each name variant (synonyms) for this ingredient
-                for name in &ingredient.names {
-                    let lookup_key = name.to_lowercase();
-                    if let Some((_, quantity)) = shopping_lookup.swap_remove(&lookup_key) {
-                        // Use the common name (first name in the ingredient definition)
-                        let common_name = ingredient.names.first().unwrap_or(name);
-                        category_list.0.insert(common_name.to_string(), quantity);
-                        break; // Found this ingredient, move to next
+                // Use the common name (first name in the ingredient definition)
+                let Some(common_name) = ingredient.names.first() else {
+                    continue;
+                };
+
+                // Take the items under any name variant (synonyms) of this ingredient
+                let mut quantities: Vec<GroupedQuantity> = ingredient
+                    .names
+                    .iter()
+                    .filter_map(|name| lookup.remove(&name.to_lowercase()))
+                    .flatten()
+                    .filter_map(|index| items[index].take())
+                    .map(|(_, quantity)| quantity)
+                    .collect();
+
+                let quantity = match quantities.len() {
+                    0 => continue,
+                    1 => quantities.remove(0),
+                    _ => {
+                        let converter = Converter::empty();
+                        let mut total = GroupedQuantity::empty();
+                        for quantity in &quantities {
+                            total.merge(quantity, &converter);
+                        }
+                        total
                     }
-                }
+                };
+                category_list.0.insert(common_name.to_string(), quantity);
             }
 
             if !category_list.is_empty() {
@@ -402,7 +431,7 @@ impl IngredientList {
         }
 
         // Any remaining items go to "other"
-        for (_, (name, quantity)) in shopping_lookup {
+        for (name, quantity) in items.into_iter().flatten() {
             categorized.other.0.insert(name, quantity);
         }
 
@@ -697,6 +726,54 @@ apple
         // "other" should appear at the end
         let category_names: Vec<&str> = categorized.iter().map(|(name, _)| name).collect();
         assert_eq!(category_names, vec!["produce", "other"]);
+    }
+
+    #[test]
+    fn test_categorize_keeps_names_that_differ_only_in_case() {
+        let converter = Converter::bundled();
+        let parser = CooklangParser::new(Extensions::all(), converter.clone());
+        let recipe = parser
+            .parse("@Milk{5%ml} @Flour{100%g} @milk{7%ml} @flour{200%g} @salt{} @egg{2}")
+            .into_output()
+            .unwrap();
+        let aisle = crate::aisle::parse("[dairy]\nmilk").unwrap();
+
+        let mut list = IngredientList::new();
+        list.add_recipe(&recipe, &converter, false);
+        let categorized = list.categorize(&aisle);
+
+        let listed = |list: &IngredientList| -> Vec<String> {
+            list.iter()
+                .map(|(name, quantity)| format!("{name}: {quantity}"))
+                .collect()
+        };
+        assert_eq!(listed(&categorized.categories["dairy"]), ["milk: 12 ml"]);
+        // The rest stay as they were, in the same order
+        assert_eq!(
+            listed(&categorized.other),
+            ["Flour: 100 g", "flour: 200 g", "salt: ", "egg: 2"]
+        );
+    }
+
+    #[test]
+    fn test_categorize_merges_synonyms() {
+        let converter = Converter::bundled();
+        let parser = CooklangParser::new(Extensions::all(), converter.clone());
+        let recipe = parser
+            .parse("@scallion{1} @green onion{2} @spring onion{50%g}")
+            .into_output()
+            .unwrap();
+        let aisle = crate::aisle::parse("[produce]\ngreen onion|scallion|spring onion").unwrap();
+
+        let mut list = IngredientList::new();
+        list.add_recipe(&recipe, &converter, false);
+        let categorized = list.categorize(&aisle);
+
+        assert!(categorized.other.is_empty());
+        let produce = &categorized.categories["produce"];
+        let names: Vec<_> = produce.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, ["green onion"]);
+        assert_eq!(produce.0["green onion"].to_string(), "50 g, 3");
     }
 
     #[test]

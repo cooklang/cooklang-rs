@@ -1,6 +1,7 @@
 # Change Log
 
 ## Unreleased - ReleaseDate
+- `IngredientList::categorize` no longer drops the quantity of names that differ only in case (`Flour` and `flour`), puts all the synonyms of an ingredient in its category instead of only the first one it finds, and keeps the order of the list in `other`
 
 ## 0.24.3 - 2026-12-28
 - `Metadata::nutrition()` reads the `nutrition:` mapping (`calories: 263 kcal`, `fat: 12 g`): each entry with the nutrient its key names, whatever the spelling, and its amount in the unit of that nutrient. What is not a known nutrient or not an amount is kept as written. bindings: `metadata_nutrition` (#92, #191)
