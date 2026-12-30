@@ -844,6 +844,12 @@ fn dynamic_time_units(
     unit: &str,
     converter: &Converter,
 ) -> Result<f64, ParseTimeError> {
+    // `m` is the meter in the bundled units, but a time can only mean minutes,
+    // as in `1h30m`
+    if unit == "m" {
+        return Ok(value);
+    }
+
     // TODO maybe make this configurable? It will work for 99% of users...
     let minutes = converter
         .find_unit("min")
@@ -984,6 +990,28 @@ mod tests {
         assert_eq!(t("25 secs"), Some(0)); // round down
         assert_eq!(t("1 min 25 secs"), Some(1)); // round down
         assert_eq!(t("   0  hours 90min 59 sec "), Some(91));
+        // `m` is minutes, not meters
+        assert_eq!(t("1h 30m"), Some(90));
+        assert_eq!(t("1 h 30 m"), Some(90));
+        assert_eq!(t("1 hour 30 m"), Some(90));
+        assert_eq!(t("2.5m 30s"), Some(3));
+        assert_eq!(t("1h 30 meters"), None);
+        assert_eq!(t("1h 30cm"), None);
+    }
+
+    #[cfg(feature = "bundled_units")]
+    #[test]
+    fn test_time_minutes_symbol() {
+        let converter = Converter::bundled();
+        let value = |s: &str| serde_yaml::Value::from(s);
+        for time in ["1h30m", "1h 30m", "1 h 30 m", "1h 30min", "90 m"] {
+            assert_eq!(
+                value(time).as_time(&converter),
+                Some(RecipeTime::Total(90)),
+                "{time}"
+            );
+            assert!(check_std_entry(StdKey::PrepTime, &value(time), &converter).is_ok());
+        }
     }
 
     #[test]

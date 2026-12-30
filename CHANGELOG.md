@@ -1,6 +1,7 @@
 # Change Log
 
 ## Unreleased - ReleaseDate
+- `m` means minutes in metadata times with spaces: `time: 1h 30m` was rejected with the bundled units, which have `m` as the meter, while `1h30m` was read
 
 ## 0.24.3 - 2026-12-28
 - `Metadata::nutrition()` reads the `nutrition:` mapping (`calories: 263 kcal`, `fat: 12 g`): each entry with the nutrient its key names, whatever the spelling, and its amount in the unit of that nutrient. What is not a known nutrient or not an amount is kept as written. bindings: `metadata_nutrition` (#92, #191)
