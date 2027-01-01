@@ -208,6 +208,10 @@ fn parse_core<'i>(
             let mut names = Vec::new();
             for mut n in line.split('|') {
                 n = n.trim();
+                // An empty name (`apple|`, `apple||banana`) is not an alias
+                if n.is_empty() {
+                    continue;
+                }
                 if let Some(&other) = used_names.get(n) {
                     if lenient {
                         if let Some(report) = report.as_mut() {
@@ -429,6 +433,29 @@ butter
                 },
             ]
         )
+    }
+
+    #[test]
+    fn empty_names_are_skipped() {
+        // The second empty name used to be reported as a duplicate ingredient and,
+        // at the very end of the input, panicked while computing its span.
+        for input in [
+            "[fruit]\napple|\npear|",
+            "[fruit]\napple|\npear|\n|banana||kiwi\n",
+        ] {
+            let a = parse(input).unwrap();
+            let names: Vec<_> = a.categories[0]
+                .ingredients
+                .iter()
+                .map(|i| i.names.clone())
+                .collect();
+            assert_eq!(names[..2], [vec!["apple"], vec!["pear"]]);
+            assert!(names.iter().flatten().all(|n| !n.is_empty()));
+
+            let (lenient, warnings) = parse_lenient(input).into_result().unwrap();
+            assert_eq!(lenient, a);
+            assert!(warnings.is_empty());
+        }
     }
 
     #[test]
