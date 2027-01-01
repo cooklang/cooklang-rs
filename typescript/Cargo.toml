@@ -20,7 +20,7 @@ cooklang-ingredient-parser = { path = "../ingredient-parser", features = ["ts"] 
 serde_yaml = "0.9.34"
 
 [build-dependencies]
-git2 = { version = "0.21", default-features = false }
+git2 = { version = "0.22", default-features = false }
 
 [package.metadata.wasm-pack.profile.release]
 wasm-opt = false
