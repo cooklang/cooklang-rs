@@ -23,7 +23,7 @@ unicode-width = "0.2"
 finl_unicode = { version = "1.2", features = [
     "categories",
 ], default-features = false }
-smallvec = { version = "1" }
+smallvec = { version = "2" }
 unicase = "2.7.0"
 indexmap = { version = "2", features = ["serde"] }
 yansi = "1.0.1"
