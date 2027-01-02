@@ -172,6 +172,7 @@ fn collect_lines(input: &str) -> Vec<ParsedLine<'_>> {
 fn strip_block_comments(input: &str) -> Result<String, ShoppingListError> {
     let mut result = String::with_capacity(input.len());
     let mut chars = input.char_indices().peekable();
+    let mut line_start = 0;
 
     while let Some((i, c)) = chars.next() {
         if c == '[' && input[i..].starts_with("[-") {
@@ -182,7 +183,10 @@ fn strip_block_comments(input: &str) -> Result<String, ShoppingListError> {
             // Find matching -]
             loop {
                 match chars.next() {
-                    Some((_, '\n')) => result.push('\n'),
+                    Some((_, '\n')) => {
+                        result.push('\n');
+                        line_start = result.len();
+                    }
                     Some((j, '-')) if input[j..].starts_with("-]") => {
                         chars.next(); // skip ']'
                         terminated = true;
@@ -198,11 +202,25 @@ fn strip_block_comments(input: &str) -> Result<String, ShoppingListError> {
                     message: "unterminated block comment (missing `-]`)".to_string(),
                 });
             }
+            // In a recipe path only the gap containing the comment should
+            // collapse. Other spaces and tabs are part of the file name.
+            let line = result[line_start..].trim_start();
+            let item = line.strip_prefix("? ").unwrap_or(line).trim_start();
+            if item.starts_with("./") {
+                result.truncate(result.trim_end().len());
+                while chars
+                    .next_if(|&(_, c)| c != '\n' && c.is_whitespace())
+                    .is_some()
+                {}
+            }
             // Replace the block with a single space so surrounding tokens
             // don't get glued together (e.g. "a[-x-]b" -> "a b").
             result.push(' ');
         } else {
             result.push(c);
+            if c == '\n' {
+                line_start = result.len();
+            }
         }
     }
 
@@ -308,7 +326,7 @@ fn parse_recipe_line(line: &ParsedLine<'_>) -> Result<(String, Option<f64>), Sho
 
     if let Some(brace_start) = content.rfind('{') {
         if content.ends_with('}') {
-            let path = normalize_whitespace(&content[..brace_start]);
+            let path = content[..brace_start].trim().to_string();
             let multiplier_str = &content[brace_start + 1..content.len() - 1];
             let multiplier: f64 =
                 multiplier_str
@@ -322,10 +340,10 @@ fn parse_recipe_line(line: &ParsedLine<'_>) -> Result<(String, Option<f64>), Sho
                     })?;
             Ok((path, Some(multiplier)))
         } else {
-            Ok((normalize_whitespace(content), None))
+            Ok((content.trim().to_string(), None))
         }
     } else {
-        Ok((normalize_whitespace(content), None))
+        Ok((content.trim().to_string(), None))
     }
 }
 
@@ -361,7 +379,26 @@ fn parse_ingredient_line(
 /// Optional children are written as selection lines (`? ...`) directly after
 /// their parent recipe, before any other children. The `optional` flag is
 /// ignored on top-level items, where selection lines are not allowed.
+///
+/// Returns [`std::io::ErrorKind::InvalidInput`] before writing anything if
+/// a recipe path contains a comment marker (`--` or `[-`).
 pub fn write(list: &ShoppingList, mut w: impl std::io::Write) -> std::io::Result<()> {
+    fn check_paths(items: &[ShoppingListItem]) -> std::io::Result<()> {
+        for item in items {
+            if let ShoppingListItem::Recipe(recipe) = item {
+                if recipe.path.contains("--") || recipe.path.contains("[-") {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        format!("recipe path contains a comment marker: {}", recipe.path),
+                    ));
+                }
+                check_paths(&recipe.children)?;
+            }
+        }
+        Ok(())
+    }
+
+    check_paths(&list.items)?;
     write_items(&list.items, 0, &mut w)
 }
 
@@ -797,7 +834,8 @@ pepper";
     #[test]
     fn write_roundtrip() {
         let input = "\
-./Breakfast/Easy Pancakes{2}
+./Breakfast/Easy  Pancakes{2}
+  ? ./Sides/Maple\tSyrup
   ./Some/Nested Recipe{2}
 free hand ingredient{4%l}
 salt
@@ -806,8 +844,37 @@ salt
         let mut buf = Vec::new();
         write(&list, &mut buf).unwrap();
         let output = String::from_utf8(buf).unwrap();
+        assert_eq!(output, input);
         let list2 = parse(&output).unwrap();
         assert_eq!(list, list2);
+    }
+
+    #[test]
+    fn recipe_path_with_comments() {
+        let list = parse("./Menu\n  ? ./Fish  and [- note -] Chips{2}-- dinner").unwrap();
+        let mut buf = Vec::new();
+        write(&list, &mut buf).unwrap();
+        let output = String::from_utf8(buf).unwrap();
+        assert_eq!(output, "./Menu\n  ? ./Fish  and Chips{2}\n");
+    }
+
+    #[test]
+    fn reject_comment_markers_in_recipe_paths_before_writing() {
+        for path in ["Fish--Chips.cook", "Fish[-and-]Chips.cook"] {
+            let mut list = parse("./Menu\n  ./Fish{2}").unwrap();
+            let ShoppingListItem::Recipe(menu) = &mut list.items[0] else {
+                panic!("expected recipe");
+            };
+            let ShoppingListItem::Recipe(child) = &mut menu.children[0] else {
+                panic!("expected recipe");
+            };
+            child.path = path.into();
+
+            let mut buf = Vec::new();
+            let err = write(&list, &mut buf).unwrap_err();
+            assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+            assert!(buf.is_empty());
+        }
     }
 
     #[test]
