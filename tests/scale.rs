@@ -284,3 +284,44 @@ fn test_scale_to_target_fractional_servings() {
     let beans = recipe.ingredients[0].quantity.as_ref().unwrap();
     assert_eq!(beans.value().to_string(), "250");
 }
+
+#[cfg(feature = "bundled_units")]
+#[test]
+fn test_scale_again_after_unit_fit() {
+    let parser = CooklangParser::new(Extensions::all(), Converter::bundled());
+    let mut recipe = parser
+        .parse("---\nservings: 2\n---\n\nMix @flour{200%g}, @milk{1%cup}, @eggs{2} and @salt{=1%tsp}.\n")
+        .unwrap_output();
+    let quantities = |recipe: &cooklang::Recipe| -> Vec<String> {
+        recipe
+            .ingredients
+            .iter()
+            .map(|i| i.quantity.as_ref().unwrap().to_string())
+            .collect()
+    };
+
+    recipe.scale_to_servings(4, parser.converter()).unwrap();
+    assert_eq!(quantities(&recipe), ["400 g", "2 c", "4", "1 tsp"]);
+
+    // the locked salt stays the same, everything else is scaled back
+    recipe.scale_to_servings(2, parser.converter()).unwrap();
+    assert_eq!(quantities(&recipe), ["200 g", "1 c", "2", "1 tsp"]);
+}
+
+#[cfg(feature = "bundled_units")]
+#[test]
+fn test_scale_after_convert() {
+    let parser = CooklangParser::new(Extensions::all(), Converter::bundled());
+    let mut recipe = parser
+        .parse("Mix @milk{1%cup} and @salt{=1%tsp}.\n")
+        .unwrap_output();
+
+    let errors = recipe.convert(cooklang::convert::System::Metric, parser.converter());
+    assert!(errors.is_empty());
+    recipe.scale(2.0, parser.converter());
+
+    let milk = recipe.ingredients[0].quantity.as_ref().unwrap();
+    assert_eq!(milk.to_string(), "473.176 ml");
+    let salt = recipe.ingredients[1].quantity.as_ref().unwrap();
+    assert_eq!(salt.to_string(), "4.929 ml");
+}
