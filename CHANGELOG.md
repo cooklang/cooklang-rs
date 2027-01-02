@@ -1,6 +1,7 @@
 # Change Log
 
 ## Unreleased - ReleaseDate
+- Shopping lists keep spaces and tabs inside recipe paths. Writing a path containing `--` or `[-` now returns an error before writing the list, since these start comments (#144)
 
 ## 0.24.3 - 2026-12-28
 - `Metadata::nutrition()` reads the `nutrition:` mapping (`calories: 263 kcal`, `fat: 12 g`): each entry with the nutrient its key names, whatever the spelling, and its amount in the unit of that nutrient. What is not a known nutrient or not an amount is kept as written. bindings: `metadata_nutrition` (#92, #191)
